@@ -120,6 +120,15 @@ function Icon({ name, size = 20 }) {
       </>
     ),
     check: <path d="m5 12 4 4L19 6" />,
+    settings: (
+      <>
+        <circle cx="12" cy="12" r="3" />
+        <path
+          d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.8-.6a7.7 7.7 0 0 1-1.4.8l-.4 1.9h-2.8l-.4-1.9a7.7 7.7 0 0 1-1.4-.8l-1.8.6-1.4-2.4 1.4-1.1a7.4 7.4 0 0 1 0-1.6L8.1 10.4 9.5 8l1.8.6a7.7 7.7 0 0 1 1.4-.8l.4-1.9h2.8l.4 1.9a7.7 7.7 0 0 1 1.4.8l1.8-.6 1.4 2.4-1.4 1.1a7.4 7.4 0 0 1 0 1.6Z"
+          transform="translate(-1 -1)"
+        />
+      </>
+    ),
     dots: (
       <>
         <circle cx="5" cy="12" r="1" />
@@ -240,6 +249,7 @@ function App() {
   const [data, setData] = useState(readStore);
   const [page, setPage] = useState("score");
   const [menu, setMenu] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [memberModal, setMemberModal] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [selectedSession, setSelectedSession] = useState("");
@@ -269,6 +279,22 @@ function App() {
   const viewed =
     data.sessions.find((s) => s.id === (selectedSession || current?.id)) ||
     current;
+  function isMissingRoomError(error) {
+    return /room not found|không tìm thấy phòng/i.test(error?.message || "");
+  }
+  function clearMissingRoom(code) {
+    localStorage.removeItem("diem-chung-room");
+    const pageUrl = new URL(window.location.href);
+    if (pageUrl.searchParams.get("room")?.toUpperCase() === code?.toUpperCase()) {
+      pageUrl.searchParams.delete("room");
+      window.history.replaceState({}, "", pageUrl);
+    }
+    setRoom("");
+    setRemote({ status: "local", client: null, roomId: null });
+    setRoomDraft("");
+    setRoomError("Phòng này không còn tồn tại. Nhập mã khác hoặc tạo phòng mới.");
+    setRoomModal(true);
+  }
   // The scoring sheet always follows the current active member switches.
   const roundMembers = data.members.filter((member) => member.active);
   const rosterLocked = Boolean(
@@ -328,6 +354,10 @@ function App() {
             roomId: membership.room_id,
           });
       } catch (error) {
+        if (alive && isMissingRoomError(error)) {
+          clearMissingRoom(room);
+          return;
+        }
         if (alive)
           setRemote({
             status: "error",
@@ -658,20 +688,22 @@ function App() {
     console.log(transfers);
     setSettlement({ sessionName: "Xem trước tổng kết", transfers });
   }
-  async function shareRoom() {
-    if (!room) {
-      setRoomModal(true);
-      return;
-    }
+  async function copyRoomCode() {
+    if (!room) return;
     try {
-      await navigator.clipboard.writeText(
-        `${location.origin}${location.pathname}?room=${encodeURIComponent(room)}`,
-      );
+      await navigator.clipboard.writeText(room);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
       setCopied(false);
     }
+  }
+  function openRoomSwitcher() {
+    setMenu(false);
+    setSettingsOpen(false);
+    setRoomError("");
+    setRoomDraft("");
+    setRoomModal(true);
   }
   async function connectRoom(e) {
     e.preventDefault();
@@ -704,7 +736,9 @@ function App() {
       setRoomDraft("");
       setRemote({ status: "connecting", client, roomId: m.room_id });
     } catch (err) {
-      setRoomError(err.message || "Không thể kết nối phòng.");
+      if (isMissingRoomError(err) && (!room || code === room.toUpperCase()))
+        clearMissingRoom(code);
+      else setRoomError(err.message || "Không thể kết nối phòng.");
     }
   }
   async function createRoom() {
@@ -722,15 +756,32 @@ function App() {
         const { error } = await client.auth.signInAnonymously();
         if (error) throw error;
       }
+      const freshSession = {
+        id: uid(),
+        name: "Phiên hiện tại",
+        createdAt: new Date().toISOString(),
+        participantIds: [],
+        rows: [],
+      };
+      const freshRoomState = {
+        members: [],
+        sessions: [freshSession],
+        activeSessionId: freshSession.id,
+        theme: data.theme,
+      };
       const { data: created, error } = await client.rpc("create_room", {
-        p_state: data,
+        p_state: freshRoomState,
       });
       if (error) throw error;
       const m = Array.isArray(created) ? created[0] : created;
+      setData(freshRoomState);
+      setSelectedSession("");
+      setPage("score");
       localStorage.setItem("diem-chung-room", m.room_code);
       setRoom(m.room_code);
       setRoomModal(false);
       setMenu(false);
+      setSettingsOpen(false);
       setRemote({ status: "connecting", client, roomId: m.room_id });
     } catch (err) {
       setRoomError(err.message || "Không thể tạo phòng.");
@@ -949,13 +1000,15 @@ function App() {
                     <th className="round-head">Lượt</th>
                     {roundMembers.map((m) => (
                       <th key={m.id}>
-                        <span
-                          className="mini-avatar"
-                          style={{ "--player": m.color }}
-                        >
-                          {m.name.slice(0, 1)}
-                        </span>
-                        <span>{m.name}</span>
+                        <div className="player-column-heading">
+                          <span
+                            className="mini-avatar"
+                            style={{ "--player": m.color }}
+                          >
+                            {m.name.slice(0, 1)}
+                          </span>
+                          <span>{m.name}</span>
+                        </div>
                       </th>
                     ))}
                   </tr>
@@ -1143,21 +1196,12 @@ function App() {
           <span>Thành viên</span>
         </button>
         <button
-          onClick={() =>
-            setData((d) => ({
-              ...d,
-              theme: d.theme === "light" ? "dark" : "light",
-            }))
-          }
+          className={settingsOpen ? "active" : ""}
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen((open) => !open)}
         >
-          <Icon name={data.theme === "light" ? "moon" : "sun"} />
-          <span>
-            {data.theme === "light" ? "Giao diện tối" : "Giao diện sáng"}
-          </span>
-        </button>
-        <button className="reset-nav" onClick={() => setConfirmReset(true)}>
-          <Icon name="reset" />
-          <span>Reset phiên</span>
+          <Icon name="settings" />
+          <span>Cài đặt</span>
         </button>
       </nav>
       <button
@@ -1258,17 +1302,130 @@ function App() {
             <div className="room-share">
               <div>
                 <small>{room ? "MÃ PHÒNG" : "CHIA SẺ NHÓM"}</small>
-                <strong>{room || "Chưa kết nối"}</strong>
+                {room ? (
+                  <button
+                    className="room-code-copy"
+                    aria-label="Sao chép mã phòng"
+                    title="Bấm để sao chép mã phòng"
+                    onClick={copyRoomCode}
+                  >
+                    {copied ? "Đã chép!" : room}
+                  </button>
+                ) : (
+                  <strong>Chưa kết nối</strong>
+                )}
               </div>
-              <button onClick={room ? shareRoom : () => setRoomModal(true)}>
-                {room ? (copied ? "Đã chép" : "Chia sẻ") : "Kết nối"}
-              </button>
+              <div className="room-share-actions flex">
+                {room ? (
+                  <button
+                    className="change-room-button"
+                    onClick={openRoomSwitcher}
+                  >
+                    Đổi phòng
+                  </button>
+                ) : (
+                  <button onClick={openRoomSwitcher}>Kết nối</button>
+                )}
+              </div>
             </div>
             {remote.status === "error" && (
               <div className="room-error">{remote.error}</div>
             )}
           </div>
         </>
+      )}
+      {settingsOpen && (
+        <div
+          className="settings-backdrop"
+          onMouseDown={(event) =>
+            event.target === event.currentTarget && setSettingsOpen(false)
+          }
+        >
+          <section
+            className="settings-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="settings-sheet-heading">
+              <strong id="settings-title">Cài đặt</strong>
+              <button
+                className="settings-close"
+                aria-label="Đóng cài đặt"
+                onClick={() => setSettingsOpen(false)}
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <div className="room-share settings-room-share">
+              <div>
+                <small>{room ? "MÃ PHÒNG" : "ĐỒNG BỘ NHÓM"}</small>
+                {room ? (
+                  <button
+                    className="room-code-copy"
+                    aria-label="Sao chép mã phòng"
+                    title="Bấm để sao chép mã phòng"
+                    onClick={copyRoomCode}
+                  >
+                    {copied ? "Đã chép!" : room}
+                  </button>
+                ) : (
+                  <strong>Chưa kết nối</strong>
+                )}
+              </div>
+              <div className="room-share-actions">
+                {room ? (
+                  <button
+                    className="change-room-button"
+                    onClick={openRoomSwitcher}
+                  >
+                    Đổi phòng
+                  </button>
+                ) : (
+                  <button onClick={openRoomSwitcher}>Kết nối</button>
+                )}
+              </div>
+            </div>
+            <button
+              className="settings-action"
+              onClick={() =>
+                setData((d) => ({
+                  ...d,
+                  theme: d.theme === "light" ? "dark" : "light",
+                }))
+              }
+            >
+              <span className="menu-icon">
+                <Icon name={data.theme === "light" ? "moon" : "sun"} />
+              </span>
+              <span>
+                <strong>
+                  Giao diện {data.theme === "light" ? "tối" : "sáng"}
+                </strong>
+                <small>Đổi chế độ hiển thị</small>
+              </span>
+            </button>
+            <button
+              className="settings-action menu-reset"
+              onClick={() => {
+                setSettingsOpen(false);
+                setConfirmReset(true);
+              }}
+            >
+              <span className="menu-icon">
+                <Icon name="reset" />
+              </span>
+              <span>
+                <strong>Reset phiên</strong>
+                <small>Lưu tổng kết và bắt đầu phiên mới</small>
+              </span>
+            </button>
+            {remote.status === "error" && (
+              <div className="room-error">{remote.error}</div>
+            )}
+          </section>
+        </div>
       )}
       {memberModal && (
         <div

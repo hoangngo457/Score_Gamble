@@ -471,6 +471,18 @@ select:focus-visible {
 .score-table thead th span {
   vertical-align: middle;
 }
+.player-column-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: normal;
+}
+.player-column-heading .mini-avatar {
+  flex: 0 0 auto;
+  margin-right: 0;
+}
 .mini-avatar {
   width: 22px;
   height: 22px;
@@ -589,8 +601,14 @@ select:focus-visible {
   cursor: pointer;
 }
 @keyframes notice-in {
-  from { opacity: 0; transform: translateY(8px) scale(.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 .score-table tfoot th,
 .score-table tfoot td {
@@ -684,7 +702,7 @@ select:focus-visible {
   border-radius: 99px;
   padding: 3px;
   background: #d9ded9;
-  transition: background .16s ease;
+  transition: background 0.16s ease;
 }
 .member-switch span {
   display: block;
@@ -692,8 +710,8 @@ select:focus-visible {
   height: 19px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 3px rgba(20, 35, 24, .2);
-  transition: transform .16s ease;
+  box-shadow: 0 1px 3px rgba(20, 35, 24, 0.2);
+  transition: transform 0.16s ease;
 }
 .member-switch.on {
   background: var(--green);
@@ -882,7 +900,34 @@ select:focus-visible {
     sans-serif;
   letter-spacing: 0.7px;
 }
-.room-share > button {
+.room-code-copy {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font:
+    700 12px Manrope,
+    sans-serif;
+  /* letter-spacing: 0.7px; */
+  text-align: left;
+  cursor: pointer;
+}
+/* .room-code-copy:hover {
+  text-decoration: underline;
+} */
+.room-code-copy:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.room-share-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.room-share-actions > button {
   background: var(--green-pale);
   color: var(--green);
   border: 0;
@@ -890,6 +935,10 @@ select:focus-visible {
   font-size: 10px;
   font-weight: 700;
   padding: 7px 9px;
+}
+.room-share-actions > .change-room-button {
+  background: var(--surface-2);
+  color: var(--muted);
 }
 .modal-backdrop {
   position: fixed;
@@ -1304,7 +1353,7 @@ html[data-theme="dark"] .confirm-icon {
   color: #e1ad78;
 }
 .add-round:disabled {
-  opacity: .52;
+  opacity: 0.52;
   cursor: not-allowed;
   box-shadow: none;
 }
@@ -1329,7 +1378,9 @@ html[data-theme="dark"] .confirm-icon {
   color: var(--green);
 }
 .onboarding-card strong {
-  font: 700 15px Manrope, sans-serif;
+  font:
+    700 15px Manrope,
+    sans-serif;
 }
 .onboarding-card p {
   font-size: 11px;
@@ -1356,4 +1407,175 @@ html[data-theme="dark"] .confirm-icon {
   height: 8px;
   border-radius: 50%;
   display: inline-block;
+}
+.settings-backdrop {
+  display: none;
+}
+@media (max-width: 899px) {
+  .app-shell {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .main-content {
+    padding-bottom: calc(32px + env(safe-area-inset-bottom));
+  }
+  .bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    position: fixed;
+    z-index: 40;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 7px 8px max(7px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: 0 -5px 17px rgba(30, 42, 33, 0.06);
+  }
+  .bottom-nav button {
+    min-width: 0;
+    min-height: 48px;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+    color: #899389;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 10px;
+  }
+  .bottom-nav button.active {
+    color: var(--green);
+    font-weight: 750;
+  }
+  .menu-fab {
+    display: none;
+  }
+  .settings-backdrop {
+    display: block;
+    position: fixed;
+    z-index: 45;
+    inset: 0;
+    background: rgba(20, 28, 22, 0.35);
+    backdrop-filter: blur(2px);
+  }
+  .settings-sheet {
+    position: fixed;
+    z-index: 46;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: min(78vh, 560px);
+    overflow-y: auto;
+    padding: 12px 18px calc(18px + env(safe-area-inset-bottom));
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: 21px 21px 0 0;
+    background: var(--surface);
+    box-shadow: 0 -12px 42px rgba(20, 28, 22, 0.18);
+    animation: rise 0.18s ease-out;
+  }
+  .settings-sheet-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 1px 12px;
+    color: var(--text);
+    font-size: 16px;
+  }
+  .settings-close {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 10px;
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .settings-action {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 10px 2px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+  }
+  .settings-action > span:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .settings-action strong {
+    font-size: 13px;
+  }
+  .settings-action small {
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .settings-action.menu-reset .menu-icon {
+    background: #fbf0e9;
+    color: #c17a53;
+  }
+  .settings-room-share {
+    margin: 0 0 7px;
+    padding: 10px 11px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--surface-2);
+  }
+  .settings-room-share > div small {
+    font-size: 9px;
+  }
+  .settings-room-share .room-share-actions > button {
+    padding: 9px 14px;
+    border-radius: 9px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 650px) {
+  .score-table {
+    min-width: max-content;
+  }
+  .score-table th,
+  .score-table td {
+    padding: 7px 3px;
+  }
+  .score-table thead th {
+    height: 46px;
+    font-size: 9px;
+  }
+  .score-table thead th:not(.round-head) {
+    min-width: 48px;
+  }
+  .score-table thead th:first-child,
+  .score-table tbody th {
+    width: 48px;
+    min-width: 48px;
+    padding-left: 3px;
+    padding-right: 3px;
+  }
+  .mini-avatar {
+    width: 18px;
+    height: 18px;
+    margin-right: 3px;
+    font-size: 9px;
+  }
+  .score-table tbody td {
+    height: 42px;
+    padding: 3px;
+  }
+  .cell-content {
+    min-height: 30px;
+  }
+  .cell-content input {
+    width: 46px;
+    height: 29px;
+    font-size: 12px;
+  }
 }
