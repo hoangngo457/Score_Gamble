@@ -172,6 +172,14 @@ function Sparkline({ rows, members }) {
   const yAt = (value) => 156 - ((value - min) / span) * 126;
   return (
     <div className="chart-wrap">
+      <div className="chart-legend" aria-label="Chú giải thành viên">
+        {members.map((member) => (
+          <span className="legend-item" key={member.id}>
+            <i style={{ backgroundColor: member.color }} />
+            {member.name}
+          </span>
+        ))}
+      </div>
       <div className="chart-box">
         <div className="chart-y">
           <span>{max}</span>
@@ -233,21 +241,21 @@ function Sparkline({ rows, members }) {
           })}
         </svg>
       </div>
-      <div className="chart-legend" aria-label="Chú giải thành viên">
+      {/* <div className="chart-legend" aria-label="Chú giải thành viên">
         {members.map((member) => (
           <span className="legend-item" key={member.id}>
             <i style={{ backgroundColor: member.color }} />
             {member.name}
           </span>
         ))}
-      </div>
+      </div> */}
     </div>
   );
 }
 
 function App() {
   const [data, setData] = useState(readStore);
-  const [page, setPage] = useState("score");
+  const [page, setPage] = useState("stats");
   const [menu, setMenu] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memberModal, setMemberModal] = useState(false);
@@ -285,14 +293,18 @@ function App() {
   function clearMissingRoom(code) {
     localStorage.removeItem("diem-chung-room");
     const pageUrl = new URL(window.location.href);
-    if (pageUrl.searchParams.get("room")?.toUpperCase() === code?.toUpperCase()) {
+    if (
+      pageUrl.searchParams.get("room")?.toUpperCase() === code?.toUpperCase()
+    ) {
       pageUrl.searchParams.delete("room");
       window.history.replaceState({}, "", pageUrl);
     }
     setRoom("");
     setRemote({ status: "local", client: null, roomId: null });
     setRoomDraft("");
-    setRoomError("Phòng này không còn tồn tại. Nhập mã khác hoặc tạo phòng mới.");
+    setRoomError(
+      "Phòng này không còn tồn tại. Nhập mã khác hoặc tạo phòng mới.",
+    );
     setRoomModal(true);
   }
   // The scoring sheet always follows the current active member switches.
@@ -830,7 +842,7 @@ function App() {
                       ? "Đang kết nối"
                       : remote.status === "error"
                         ? "Lỗi đồng bộ"
-                        : "Chỉ trên máy này"}
+                        : "Đã kết nối"}
                 </span>
               </div>
             </div>
@@ -1164,9 +1176,9 @@ function App() {
                 </div>
               ))}
             </section>
-            <button className="wide-add" onClick={() => setMemberModal(true)}>
+            {/* <button className="wide-add" onClick={() => setMemberModal(true)}>
               <Icon name="plus" size={18} /> Thêm thành viên
-            </button>
+            </button> */}
           </>
         )}
       </main>
