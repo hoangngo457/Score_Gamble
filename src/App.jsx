@@ -238,7 +238,7 @@ function Sparkline({ rows, members }) {
 
 function App() {
   const [data, setData] = useState(readStore);
-  const [page, setPage] = useState("stats");
+  const [page, setPage] = useState("score");
   const [menu, setMenu] = useState(false);
   const [memberModal, setMemberModal] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -653,8 +653,9 @@ function App() {
     }));
     setSelectedSession("");
     setConfirmReset(false);
-    setPage("stats");
+    setPage("score");
     setConfirmReset(false);
+    console.log(transfers);
     setSettlement({ sessionName: "Xem trước tổng kết", transfers });
   }
   async function shareRoom() {
@@ -922,13 +923,9 @@ function App() {
                 {roundMembers.length < 2 ? "Chọn người chơi" : "Thêm lượt"}
               </button>
             </div>
-            <div className="autosave-note">
-              <span className="online-dot" /> Thành viên bật trong Quản lý sẽ
-              hiện ở đây. Bấm Thêm lượt để chốt lượt hiện tại.
-            </div>
+
             <div className="table-meta">
-              <span>{current?.rows.length || 0} lượt ghi</span>
-              <span>Vuốt ngang để xem thêm →</span>
+              <span>{current?.rows.length || 0} ván</span>
             </div>
             <div className="score-table-wrap">
               <table className="score-table">
@@ -970,9 +967,9 @@ function App() {
                       <tr key={row.id}>
                         <th className="round-num">
                           {String(idx + 1).padStart(2, "0")}
-                          <small className="row-participant-count">
+                          {/* <small className="row-participant-count">
                             {(row.entered || []).length}/{roundMembers.length}
-                          </small>
+                          </small> */}
                         </th>
                         {roundMembers.map((m) => {
                           const draftKey = `${row.id}-${m.id}`;
@@ -1005,14 +1002,14 @@ function App() {
                                   }
                                   inputMode="decimal"
                                 />
-                                {m.id === row.autoId && (
+                                {/* {m.id === row.autoId && (
                                   <span
                                     className="auto-lock"
                                     title="Điểm được tự tính sau khi nhập các ô còn lại; bạn vẫn có thể sửa"
                                   >
                                     ↔
                                   </span>
-                                )}
+                                )} */}
                               </div>
                             </td>
                           );
@@ -1022,33 +1019,31 @@ function App() {
                   })}
                 </tbody>
               </table>
-              {!current?.rows?.length && (
-                <div className="table-empty">
-                  {roundMembers.length < 2 ? (
-                    <>
-                      <strong>Bật ít nhất hai người chơi</strong>
-                      <small>
-                        Chọn người tham gia trong Quản lý thành viên.
-                      </small>
-                      <button
-                        className="primary-button"
-                        onClick={() => setPage("members")}
-                      >
-                        <Icon name="users" size={17} /> Quản lý thành viên
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <strong>Sẵn sàng ghi điểm</strong>
-                      <small>Thêm lượt đầu tiên để bắt đầu.</small>
-                      <button className="primary-button" onClick={addRow}>
-                        <Icon name="plus" size={17} /> Thêm lượt ghi
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
             </div>
+            {!current?.rows?.length && (
+              <div className="table-empty">
+                {roundMembers.length < 2 ? (
+                  <>
+                    <strong>Bật ít nhất hai người chơi</strong>
+                    <small>Chọn người tham gia trong Quản lý thành viên.</small>
+                    <button
+                      className="primary-button"
+                      onClick={() => setPage("members")}
+                    >
+                      <Icon name="users" size={17} /> Quản lý thành viên
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <strong>Sẵn sàng ghi điểm</strong>
+                    <small>Thêm lượt đầu tiên để bắt đầu.</small>
+                    <button className="primary-button" onClick={addRow}>
+                      <Icon name="plus" size={17} /> Thêm lượt ghi
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </>
         )}
         {page === "members" && (
@@ -1330,11 +1325,8 @@ function App() {
               <Icon name="reset" size={22} />
             </div>
             <div className="eyebrow">CHỐT PHIÊN</div>
-            <h2>Xem trước chia điểm?</h2>
-            <p>
-              Xem các khoản chia điểm của phiên hiện tại. Thao tác này chưa lưu
-              tổng kết và không reset phiên.
-            </p>
+            <h2>Reset và lưu dữ liệu.</h2>
+            <p>Sẽ có những con cá phải trả gió!</p>
             <div className="modal-actions">
               <button
                 className="secondary-button"
@@ -1343,7 +1335,7 @@ function App() {
                 Tiếp tục ghi
               </button>
               <button className="primary-button" onClick={resetSession}>
-                Xem trước
+                Reset
               </button>
             </div>
           </div>
@@ -1369,22 +1361,39 @@ function App() {
             >
               <Icon name="close" />
             </button>
-            <div className="confirm-icon">
+            {/* <div className="confirm-icon">
               <Icon name="chart" size={22} />
             </div>
-            <div className="eyebrow">{settlement.sessionName}</div>
-            <h2 id="settlement-title">Chia điểm phiên này</h2>
-            <p>Các khoản chuyển để cân bằng điểm giữa các thành viên:</p>
+            <div className="eyebrow">{settlement.sessionName}</div> */}
+            <h2 id="settlement-title">Tổng kết ăn chia</h2>
+            <p>
+              Thời tới thời tới😎:{" "}
+              {settlement.transfers.map((transfer, index) => (
+                <span key={index}>
+                  <b>{transfer.to}</b>
+                  {index < settlement.transfers.length - 1 && ", "}
+                </span>
+              ))}
+            </p>
+            <p>
+              Lần sau mình gỡ lại😒:{" "}
+              {settlement.transfers.map((transfer, index) => (
+                <span key={index}>
+                  <b>{transfer.from}</b>
+                  {index < settlement.transfers.length - 1 && ", "}
+                </span>
+              ))}
+            </p>
             {settlement.transfers.length ? (
               <ol className="settlement-list">
                 {settlement.transfers.map((transfer, index) => (
                   <li key={`${index}-${transfer.from}-${transfer.to}`}>
                     <span>
                       <b>{transfer.from}</b>
-                      <i>→</i>
+                      <i> chuyển →</i>
                       <b>{transfer.to}</b>
                     </span>
-                    <strong>{fmt(transfer.amount)}</strong>
+                    <strong>{transfer.amount} tỷ</strong>
                   </li>
                 ))}
               </ol>
@@ -1495,9 +1504,6 @@ function App() {
             : remote.status === "error"
               ? "Chưa đồng bộ"
               : "Dữ liệu lưu trên thiết bị này"}
-        </span>
-        <span>
-          Điểm luôn cân bằng <b>·</b> Σ 0
         </span>
       </footer>
     </div>

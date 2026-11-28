@@ -607,15 +607,22 @@ select:focus-visible {
   padding-left: 13px;
 }
 .table-empty {
-  position: absolute;
-  inset: 54px 0 49px;
-  background: color-mix(in srgb, var(--surface), transparent 4%);
+  position: relative;
+  margin-top: 12px;
+  min-height: 100px;
+  padding: 16px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
   gap: 8px;
   text-align: center;
+}
+.table-empty .primary-button {
+  margin-top: 4px;
 }
 .table-empty > span {
   font-size: 24px;
