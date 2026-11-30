@@ -156,6 +156,8 @@ function Icon({ name, size = 20 }) {
 
 function Sparkline({ rows, members }) {
   const [selectedMemberId, setSelectedMemberId] = useState(null);
+  const [hoverIndex, setHoverIndex] = useState(null);
+  const [hoverPosition, setHoverPosition] = useState({ x: 0, y: 0 });
 
   const series = members.map((member) => {
     let running = 0;
@@ -229,6 +231,23 @@ function Sparkline({ rows, members }) {
           preserveAspectRatio="none"
           role="img"
           aria-label="Biểu đồ tổng điểm của các thành viên theo lượt ghi"
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+
+            const x = ((e.clientX - rect.left) / rect.width) * 600;
+
+            const index = Math.round(
+              ((x - 28) / 544) * Math.max(1, rows.length - 1),
+            );
+
+            setHoverIndex(Math.max(0, Math.min(rows.length - 1, index)));
+
+            setHoverPosition({
+              x: e.clientX - rect.left,
+              y: e.clientY - rect.top,
+            });
+          }}
+          onMouseLeave={() => setHoverIndex(null)}
         >
           {[30, 93, 156].map((y) => (
             <line
@@ -240,6 +259,18 @@ function Sparkline({ rows, members }) {
               className="grid-line"
             />
           ))}
+
+          {hoverIndex !== null && rows.length > 0 && (
+            <line
+              x1={xAt(hoverIndex)}
+              x2={xAt(hoverIndex)}
+              y1="30"
+              y2="156"
+              // stroke="#94a3b8"
+              // strokeDasharray="4 4"
+              // strokeWidth="1"
+            />
+          )}
 
           {visibleSeries.map(({ member, values }) => {
             const coords = values.map((value, index) => ({
@@ -277,10 +308,40 @@ function Sparkline({ rows, members }) {
                     vectorEffect="non-scaling-stroke"
                   />
                 ))}
+                {hoverIndex !== null && values[hoverIndex] !== undefined && (
+                  <circle
+                    cx={xAt(hoverIndex)}
+                    cy={yAt(values[hoverIndex])}
+                    r="5"
+                    fill={member.color}
+                    stroke="white"
+                    strokeWidth="2"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
               </g>
             );
           })}
         </svg>
+        {hoverIndex !== null && rows.length > 0 && (
+          <div
+            className="chart-tooltip"
+            style={{
+              left: hoverPosition.x,
+              top: hoverPosition.y,
+            }}
+          >
+            <b>Lượt {hoverIndex + 1}</b>
+
+            {visibleSeries.map(({ member, values }) => (
+              <div key={member.id} className="tooltip-item">
+                <i style={{ backgroundColor: member.color }} />
+                <span>{member.name}</span>
+                <b>{fmt(values[hoverIndex])}</b>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

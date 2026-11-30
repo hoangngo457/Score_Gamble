@@ -271,6 +271,39 @@ select:focus-visible {
   letter-spacing: -0.5px;
   margin: 0;
 }
+
+.chart-tooltip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(12px, 12px);
+  z-index: 10;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.tooltip-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.tooltip-item i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.tooltip-item span {
+  flex: 1;
+}
 .score-pill {
   font:
     700 14px Manrope,
@@ -285,7 +318,9 @@ select:focus-visible {
     500 10px "DM Sans",
     sans-serif;
 }
+
 .chart-box {
+  position: relative;
   height: 174px;
   display: flex;
   align-items: stretch;
