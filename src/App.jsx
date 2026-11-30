@@ -1062,7 +1062,8 @@ function App() {
                                       return n;
                                     })
                                   }
-                                  inputMode="decimal"
+                                  // inputMode="decimal"
+                                  inputMode="numeric"
                                 />
                               </div>
                             </td>
