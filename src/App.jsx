@@ -155,8 +155,11 @@ function Icon({ name, size = 20 }) {
 }
 
 function Sparkline({ rows, members }) {
+  const [selectedMemberId, setSelectedMemberId] = useState(null);
+
   const series = members.map((member) => {
     let running = 0;
+
     return {
       member,
       values: rows.map(
@@ -164,34 +167,68 @@ function Sparkline({ rows, members }) {
       ),
     };
   });
-  const allValues = series.flatMap((line) => line.values);
-  const min = Math.min(0, ...allValues),
-    max = Math.max(0, ...allValues),
-    span = Math.max(1, max - min);
+
+  // Nếu chưa chọn thành viên thì hiển thị tất cả
+  const visibleSeries =
+    selectedMemberId === null
+      ? series
+      : series.filter(({ member }) => member.id === selectedMemberId);
+
+  const allValues = visibleSeries.flatMap((line) => line.values);
+
+  const min = Math.min(0, ...allValues);
+  const max = Math.max(0, ...allValues);
+  const span = Math.max(1, max - min);
+
   const xAt = (index) => 28 + index * (544 / Math.max(1, rows.length - 1));
+
   const yAt = (value) => 156 - ((value - min) / span) * 126;
+
   return (
     <div className="chart-wrap">
-      <div className="chart-legend" aria-label="Chú giải thành viên">
-        {members.map((member) => (
-          <span className="legend-item" key={member.id}>
-            <i style={{ backgroundColor: member.color }} />
-            {member.name}
-          </span>
-        ))}
+      <div className="chart-legend">
+        <button
+          type="button"
+          className={`legend-item ${selectedMemberId === null ? "active" : ""}`}
+          onClick={() => setSelectedMemberId(null)}
+        >
+          Tất cả
+        </button>
+
+        {members.map((member) => {
+          const selected = selectedMemberId === member.id;
+
+          return (
+            <button
+              type="button"
+              key={member.id}
+              className={`legend-item ${selected ? "active" : ""}`}
+              onClick={() => setSelectedMemberId(selected ? null : member.id)}
+            >
+              <i
+                style={{
+                  backgroundColor: member.color,
+                }}
+              />
+              {member.name}
+            </button>
+          );
+        })}
       </div>
+
       <div className="chart-box">
         <div className="chart-y">
           <span>{max}</span>
           <span>{Math.round((min + max) / 2)}</span>
           <span>{min}</span>
         </div>
+
         <svg
           className="chart"
           viewBox="0 0 600 180"
           preserveAspectRatio="none"
           role="img"
-          aria-label="Biểu đồ tổng điểm của tất cả thành viên theo lượt ghi"
+          aria-label="Biểu đồ tổng điểm của các thành viên theo lượt ghi"
         >
           {[30, 93, 156].map((y) => (
             <line
@@ -203,14 +240,17 @@ function Sparkline({ rows, members }) {
               className="grid-line"
             />
           ))}
-          {series.map(({ member, values }) => {
+
+          {visibleSeries.map(({ member, values }) => {
             const coords = values.map((value, index) => ({
               x: xAt(index),
               y: yAt(value),
             }));
+
             const line = coords
               .map((point) => `${point.x},${point.y}`)
               .join(" ");
+
             return (
               <g key={member.id}>
                 {coords.length > 1 && (
@@ -218,18 +258,19 @@ function Sparkline({ rows, members }) {
                     points={line}
                     fill="none"
                     stroke={member.color}
-                    strokeWidth="2.5"
+                    strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     vectorEffect="non-scaling-stroke"
                   />
                 )}
+
                 {coords.map((point, index) => (
                   <circle
                     key={`${member.id}-${index}`}
                     cx={point.x}
                     cy={point.y}
-                    r="3.2"
+                    r="1.2"
                     fill="var(--surface)"
                     stroke={member.color}
                     strokeWidth="2"
@@ -241,14 +282,6 @@ function Sparkline({ rows, members }) {
           })}
         </svg>
       </div>
-      {/* <div className="chart-legend" aria-label="Chú giải thành viên">
-        {members.map((member) => (
-          <span className="legend-item" key={member.id}>
-            <i style={{ backgroundColor: member.color }} />
-            {member.name}
-          </span>
-        ))}
-      </div> */}
     </div>
   );
 }
@@ -697,7 +730,6 @@ function App() {
     setConfirmReset(false);
     setPage("score");
     setConfirmReset(false);
-    console.log(transfers);
     setSettlement({ sessionName: "Xem trước tổng kết", transfers });
   }
   async function copyRoomCode() {

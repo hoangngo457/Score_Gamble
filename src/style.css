@@ -1337,7 +1337,7 @@ html[data-theme="dark"] .brand-mark {
     padding: 6px 8px;
   }
   .chart-box {
-    height: 140px;
+    height: 400px;
   }
 }
 .offline-dot {
@@ -1413,24 +1413,31 @@ html[data-theme="dark"] .confirm-icon {
 }
 .chart-legend {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px 15px;
-  margin: 3px 0 0 27px;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 .legend-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--muted);
-  font-size: 10px;
-  white-space: nowrap;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  background: white;
+  color: #374151;
+  cursor: pointer;
 }
 .legend-item i {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  display: inline-block;
+}
+.legend-item.active {
+  background: #eaf4fb;
+  border-color: #1471a0;
+  color: #1471a0;
+  font-weight: 600;
 }
 .settings-backdrop {
   display: none;
