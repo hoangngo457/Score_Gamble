@@ -1032,9 +1032,6 @@ function App() {
                       <tr key={row.id}>
                         <th className="round-num">
                           {String(idx + 1).padStart(2, "0")}
-                          {/* <small className="row-participant-count">
-                            {(row.entered || []).length}/{roundMembers.length}
-                          </small> */}
                         </th>
                         {roundMembers.map((m) => {
                           const draftKey = `${row.id}-${m.id}`;
@@ -1067,14 +1064,6 @@ function App() {
                                   }
                                   // inputMode="decimal"
                                 />
-                                {/* {m.id === row.autoId && (
-                                  <span
-                                    className="auto-lock"
-                                    title="Điểm được tự tính sau khi nhập các ô còn lại; bạn vẫn có thể sửa"
-                                  >
-                                    ↔
-                                  </span>
-                                )} */}
                               </div>
                             </td>
                           );

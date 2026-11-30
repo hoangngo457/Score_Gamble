@@ -435,12 +435,34 @@ select:focus-visible {
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 4px 16px rgba(28, 45, 34, 0.03);
+  height: calc(100dvh - 180px);
 }
 .score-table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   min-width: 530px;
+}
+
+/* Hàng tiêu đề đầu tiên */
+.score-table thead:first-of-type th,
+.score-table thead:first-of-type td {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #fff;
+}
+
+/* Hàng tiêu đề thứ hai */
+.score-table thead:nth-of-type(2) th {
+  position: sticky;
+  top: 40px; /* Chiều cao hàng Tổng */
+  z-index: 2;
+  background: #fff;
+}
+.score-table thead th,
+.score-table thead td {
+  border-bottom: 1px solid #ddd;
 }
 .score-table th,
 .score-table td {
@@ -1269,6 +1291,8 @@ html[data-theme="dark"] .brand-mark {
   }
   .score-table-wrap {
     margin: 0 -1px;
+    height: calc(100dvh - 150px);
+    overflow: auto;
   }
   .page-heading .add-round {
     font-size: 11px;
@@ -1541,6 +1565,9 @@ html[data-theme="dark"] .confirm-icon {
 @media (max-width: 650px) {
   .score-table {
     min-width: max-content;
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
   }
   .score-table th,
   .score-table td {
