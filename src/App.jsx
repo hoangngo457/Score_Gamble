@@ -1559,19 +1559,25 @@ function App() {
             <h2 id="settlement-title">Tổng kết ăn chia</h2>
             <p>
               Thời tới thời tới😎:{" "}
-              {settlement.transfers.map((transfer, index) => (
-                <span key={index}>
-                  <b>{transfer.to}</b>
-                  {index < settlement.transfers.length - 1 && ", "}
+              {[
+                ...new Set(settlement.transfers.map((transfer) => transfer.to)),
+              ].map((to, index, arr) => (
+                <span key={to}>
+                  <b>{to}</b>
+                  {index < arr.length - 1 && ", "}
                 </span>
               ))}
             </p>
             <p>
               Lần sau mình gỡ lại😒:{" "}
-              {settlement.transfers.map((transfer, index) => (
-                <span key={index}>
-                  <b>{transfer.from}</b>
-                  {index < settlement.transfers.length - 1 && ", "}
+              {[
+                ...new Set(
+                  settlement.transfers.map((transfer) => transfer.from),
+                ),
+              ].map((from, index, arr) => (
+                <span key={from}>
+                  <b>{from}</b>
+                  {index < arr.length - 1 && ", "}
                 </span>
               ))}
             </p>
