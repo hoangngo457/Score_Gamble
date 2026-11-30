@@ -159,6 +159,13 @@ function Sparkline({ rows, members }) {
   const [hoverIndex, setHoverIndex] = useState(null);
   const [hoverPosition, setHoverPosition] = useState({ x: 0, y: 0 });
 
+  const [zoom, setZoom] = useState({
+    start: 0,
+    end: Math.max(1, rows.length - 1),
+  });
+
+  const [dragStart, setDragStart] = useState(null);
+
   const series = members.map((member) => {
     let running = 0;
 
@@ -182,9 +189,47 @@ function Sparkline({ rows, members }) {
   const max = Math.max(0, ...allValues);
   const span = Math.max(1, max - min);
 
-  const xAt = (index) => 28 + index * (544 / Math.max(1, rows.length - 1));
+  const xAt = (index) =>
+    28 + ((index - zoom.start) / Math.max(1, zoom.end - zoom.start)) * 544;
 
   const yAt = (value) => 156 - ((value - min) / span) * 126;
+
+  const handleWheel = (e) => {
+    e.preventDefault();
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mouseX = ((e.clientX - rect.left) / rect.width) * 600;
+
+    const ratio = Math.max(0, Math.min(1, (mouseX - 28) / 544));
+
+    setZoom((prev) => {
+      const currentRange = prev.end - prev.start;
+      const minRange = Math.min(2, Math.max(1, rows.length - 1));
+
+      const factor = e.deltaY < 0 ? 0.8 : 1.25;
+      const newRange = Math.max(
+        minRange,
+        Math.min(rows.length - 1, currentRange * factor),
+      );
+
+      const anchor = prev.start + currentRange * ratio;
+
+      let start = anchor - newRange * ratio;
+      let end = start + newRange;
+
+      if (start < 0) {
+        start = 0;
+        end = newRange;
+      }
+
+      if (end > rows.length - 1) {
+        end = rows.length - 1;
+        start = end - newRange;
+      }
+
+      return { start, end };
+    });
+  };
 
   return (
     <div className="chart-wrap">
@@ -231,6 +276,7 @@ function Sparkline({ rows, members }) {
           preserveAspectRatio="none"
           role="img"
           aria-label="Biểu đồ tổng điểm của các thành viên theo lượt ghi"
+          onWheel={handleWheel}
           onMouseMove={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
 
