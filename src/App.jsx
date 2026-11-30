@@ -1065,7 +1065,7 @@ function App() {
                                       return n;
                                     })
                                   }
-                                  inputMode="decimal"
+                                  // inputMode="decimal"
                                 />
                                 {/* {m.id === row.autoId && (
                                   <span
