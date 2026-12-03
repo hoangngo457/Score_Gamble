@@ -234,6 +234,11 @@ function Sparkline({ rows, members }) {
     end: Math.max(1, rows.length - 1),
   });
 
+  useEffect(() => {
+    setZoom({ start: 0, end: Math.max(1, rows.length - 1) });
+    setHoverIndex(null);
+  }, [rows.length]);
+
   const [dragStart, setDragStart] = useState(null);
 
   const series = members.map((member) => {
@@ -337,7 +342,7 @@ function Sparkline({ rows, members }) {
         <div className="chart-y">
           <span>{max}</span>
           <span>{Math.round((min + max) / 2)}</span>
-          <span>{min}</span>x
+          <span>{min}</span>
         </div>
 
         <svg
@@ -447,7 +452,7 @@ function Sparkline({ rows, members }) {
               top: hoverPosition.y,
             }}
           >
-            <b>Lượt {hoverIndex + 1}</b>
+            <b>Lượt {rows[hoverIndex]?.roundNo || hoverIndex + 1}</b>
 
             {visibleSeries.map(({ member, values }) => (
               <div key={member.id} className="tooltip-item">
@@ -958,6 +963,9 @@ function App() {
       ),
     [data.members, viewed],
   );
+  const chartRows = (viewed?.rows || []).filter((row) =>
+    data.members.some((member) => (Number(row.scores?.[member.id]) || 0) !== 0),
+  );
   const sortedHistory = [...data.sessions].reverse();
 
   function changeCell(rowId, memberId, rawValue) {
@@ -973,10 +981,12 @@ function App() {
     const enteredBeforeRaw = sourceRound.entered || [];
     const enteredBefore = enteredBeforeRaw.filter((id) => {
       const score = sourceRound.scores?.[id];
-      const hasNumber = score !== "" && score != null && Number.isFinite(Number(score));
+      const hasNumber =
+        score !== "" && score != null && Number.isFinite(Number(score));
       // Finalizing a blank row fills the unentered cells with zero. When reopening
       // that row, those generated zeros must not count as manual entries.
-      const wasFilledZero = sourceRound.finalized && hasNumber && Number(score) === 0;
+      const wasFilledZero =
+        sourceRound.finalized && hasNumber && Number(score) === 0;
       return participants.includes(id) && hasNumber && !wasFilledZero;
     });
     const entered = blank
@@ -988,12 +998,19 @@ function App() {
       ...sourceRound.scores,
       [memberId]: blank ? "" : val,
     };
-    const inactiveSnapshotIds = (sourceRound.participantIds || [])
-      .filter((id) => !participants.includes(id));
-    inactiveSnapshotIds.forEach((id) => { scores[id] = 0; });
+    const inactiveSnapshotIds = (sourceRound.participantIds || []).filter(
+      (id) => !participants.includes(id),
+    );
+    inactiveSnapshotIds.forEach((id) => {
+      scores[id] = 0;
+    });
     const missing = participants.filter((id) => !entered.includes(id));
-    const shouldAutoCalculate = entered.length === participants.length - 1 && missing.length === 1;
-    const enteredSum = entered.reduce((sum, id) => sum + (Number(scores[id]) || 0), 0);
+    const shouldAutoCalculate =
+      entered.length === participants.length - 1 && missing.length === 1;
+    const enteredSum = entered.reduce(
+      (sum, id) => sum + (Number(scores[id]) || 0),
+      0,
+    );
     let autoId;
     if (shouldAutoCalculate) {
       autoId = missing[0];
@@ -1023,10 +1040,13 @@ function App() {
       const scores = Object.fromEntries(
         (sourceRound.participantIds || participants).map((id) => {
           const isInactive = inactiveSnapshotIds.includes(id);
-          return [id, {
-            score: isInactive ? 0 : Number(changedRound.scores[id]) || 0,
-            entered: !isInactive && changedRound.entered.includes(id),
-          }];
+          return [
+            id,
+            {
+              score: isInactive ? 0 : Number(changedRound.scores[id]) || 0,
+              entered: !isInactive && changedRound.entered.includes(id),
+            },
+          ];
         }),
       );
       if (oldAutoId && !Object.hasOwn(scores, oldAutoId)) {
@@ -1468,7 +1488,7 @@ function App() {
                   {data.members.length} <small>người</small>
                 </span>
               </div>
-              <Sparkline rows={viewed?.rows || []} members={data.members} />
+              <Sparkline rows={chartRows} members={data.members} />
               <div className="chart-caption">
                 <span>Điểm</span>
                 <span>Lượt ghi</span>
