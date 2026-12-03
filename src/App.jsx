@@ -58,7 +58,13 @@ const normalizeState = (state) => {
   });
   return { ...state, members, sessions };
 };
-const stateFromNormalizedRows = (members, sessions, rounds, scoreRows, theme) => {
+const stateFromNormalizedRows = (
+  members,
+  sessions,
+  rounds,
+  scoreRows,
+  theme,
+) => {
   const entriesByRound = new Map();
   scoreRows.forEach((entry) => {
     const entries = entriesByRound.get(entry.round_id) || [];
@@ -80,12 +86,16 @@ const stateFromNormalizedRows = (members, sessions, rounds, scoreRows, theme) =>
           scores: Object.fromEntries(
             entries.map((entry) => [
               entry.member_id,
-              entry.entered || round.finalized || round.auto_member_id === entry.member_id
+              entry.entered ||
+              round.finalized ||
+              round.auto_member_id === entry.member_id
                 ? Number(entry.score)
                 : "",
             ]),
           ),
-          entered: entries.filter((entry) => entry.entered).map((entry) => entry.member_id),
+          entered: entries
+            .filter((entry) => entry.entered)
+            .map((entry) => entry.member_id),
           participantIds: entries.map((entry) => entry.member_id),
           autoId: round.auto_member_id || undefined,
           finalized: Boolean(round.finalized),
@@ -94,9 +104,11 @@ const stateFromNormalizedRows = (members, sessions, rounds, scoreRows, theme) =>
         };
       }),
   }));
-  const activeSession = normalizedSessions.find(
-    (session) => sessions.find((item) => item.id === session.id)?.ended_at == null,
-  ) || normalizedSessions.at(-1);
+  const activeSession =
+    normalizedSessions.find(
+      (session) =>
+        sessions.find((item) => item.id === session.id)?.ended_at == null,
+    ) || normalizedSessions.at(-1);
   return {
     members: members.map((member) => ({
       id: member.id,
@@ -325,7 +337,7 @@ function Sparkline({ rows, members }) {
         <div className="chart-y">
           <span>{max}</span>
           <span>{Math.round((min + max) / 2)}</span>
-          <span>{min}</span>
+          <span>{min}</span>x
         </div>
 
         <svg
@@ -513,7 +525,57 @@ function App() {
   // The scoring sheet only renders members currently enabled in member management.
   // The round snapshot still includes anyone who was active when that round began.
   const visibleScoreMembers = roundMembers;
-  const roomIsReady = remote.status === "connected" && remote.client && remote.roomId;
+  function participantsForRound(row) {
+    const snapshot =
+      row.participantIds || roundMembers.map((member) => member.id);
+    const activeIds = new Set(roundMembers.map((member) => member.id));
+    return snapshot.filter((id) => activeIds.has(id));
+  }
+  function removeInactiveFromOpenRound(row, activeIds) {
+    const snapshot =
+      row.participantIds || roundMembers.map((member) => member.id);
+    const participants = snapshot.filter((id) => activeIds.has(id));
+    const entered = (row.entered || []).filter((id) =>
+      participants.includes(id),
+    );
+    const scores = { ...row.scores };
+    snapshot
+      .filter((id) => !participants.includes(id))
+      .forEach((id) => {
+        scores[id] = 0;
+      });
+    const missing = participants.filter((id) => !entered.includes(id));
+    let autoId;
+    if (
+      participants.length >= 2 &&
+      entered.length === participants.length - 1 &&
+      missing.length === 1
+    ) {
+      autoId = missing[0];
+      scores[autoId] = -entered.reduce(
+        (sum, id) => sum + (Number(scores[id]) || 0),
+        0,
+      );
+    } else {
+      missing.forEach((id) => {
+        scores[id] = "";
+      });
+    }
+    const sum = participants.reduce(
+      (value, id) => value + (Number(scores[id]) || 0),
+      0,
+    );
+    return {
+      ...row,
+      entered,
+      scores,
+      autoId,
+      finalized: false,
+      isZeroSum: sum === 0,
+    };
+  }
+  const roomIsReady =
+    remote.status === "connected" && remote.client && remote.roomId;
 
   function enqueueWrite(task) {
     if (!roomIsReady) return Promise.resolve();
@@ -525,16 +587,18 @@ function App() {
       if (result?.error) throw result.error;
       return result;
     });
-    writeQueue.current = run.then(() => {
-      pendingWrites.current = Math.max(0, pendingWrites.current - 1);
-      if (pendingWrites.current === 0) setSaved(true);
-    }, (error) => {
-      console.error("Supabase write failed:", error);
-      setRemote((state) => ({ ...state, error: error.message }));
-      setSaved(false);
-      pendingWrites.current = Math.max(0, pendingWrites.current - 1);
-      if (pendingWrites.current === 0) setSaved(false);
-    });
+    writeQueue.current = run.then(
+      () => {
+        pendingWrites.current = Math.max(0, pendingWrites.current - 1);
+        if (pendingWrites.current === 0) setSaved(true);
+      },
+      (error) => {
+        setRemote((state) => ({ ...state, error: error.message }));
+        setSaved(false);
+        pendingWrites.current = Math.max(0, pendingWrites.current - 1);
+        if (pendingWrites.current === 0) setSaved(false);
+      },
+    );
     return run.catch(() => null);
   }
 
@@ -544,12 +608,14 @@ function App() {
   useEffect(() => {
     const storedPage = sessionStorage.getItem("diem-chung-page");
     if (!pageInitialized.current) {
-      if (["score", "stats", "members"].includes(storedPage)) setPage(storedPage);
+      if (["score", "stats", "members"].includes(storedPage))
+        setPage(storedPage);
       pageInitialized.current = true;
     }
   }, []);
   useEffect(() => {
-    if (pageInitialized.current) sessionStorage.setItem("diem-chung-page", page);
+    if (pageInitialized.current)
+      sessionStorage.setItem("diem-chung-page", page);
   }, [page]);
   useEffect(() => {
     const url = import.meta.env.VITE_SUPABASE_URL,
@@ -579,18 +645,42 @@ function App() {
         setRemote({ status: "loading", client, roomId: membership.room_id });
         const [memberResult, sessionResult, roundResult, scoreResult] =
           await Promise.all([
-            client.from("score_members").select("*").eq("room_id", membership.room_id).order("sort_order"),
-            client.from("score_sessions").select("*").eq("room_id", membership.room_id).order("created_at"),
-            client.from("score_rounds").select("*").eq("room_id", membership.room_id).order("round_no"),
-            client.from("round_scores").select("*").eq("room_id", membership.room_id),
+            client
+              .from("score_members")
+              .select("*")
+              .eq("room_id", membership.room_id)
+              .order("sort_order"),
+            client
+              .from("score_sessions")
+              .select("*")
+              .eq("room_id", membership.room_id)
+              .order("created_at"),
+            client
+              .from("score_rounds")
+              .select("*")
+              .eq("room_id", membership.room_id)
+              .order("round_no"),
+            client
+              .from("round_scores")
+              .select("*")
+              .eq("room_id", membership.room_id),
           ]);
-        const loadError = memberResult.error || sessionResult.error || roundResult.error || scoreResult.error;
+        const loadError =
+          memberResult.error ||
+          sessionResult.error ||
+          roundResult.error ||
+          scoreResult.error;
         if (loadError) throw loadError;
         if (alive) {
-          setData((local) => stateFromNormalizedRows(
-            memberResult.data || [], sessionResult.data || [],
-            roundResult.data || [], scoreResult.data || [], local.theme,
-          ));
+          setData((local) =>
+            stateFromNormalizedRows(
+              memberResult.data || [],
+              sessionResult.data || [],
+              roundResult.data || [],
+              scoreResult.data || [],
+              local.theme,
+            ),
+          );
           setSaved(true);
         }
         if (alive)
@@ -598,6 +688,7 @@ function App() {
             status: "connected",
             client,
             roomId: membership.room_id,
+            realtimeStatus: "connecting",
           });
       } catch (error) {
         if (alive && isMissingRoomError(error)) {
@@ -620,53 +711,165 @@ function App() {
   useEffect(() => {
     if (remote.status !== "connected" || !remote.client || !remote.roomId)
       return;
-    const channel = remote.client.channel(`score-room-${remote.roomId}`);
-    ["score_members", "score_sessions", "score_rounds", "round_scores"].forEach((table) => {
-      channel.on("postgres_changes", {
-        event: "*", schema: "public", table,
-        filter: `room_id=eq.${remote.roomId}`,
-      }, (payload) => {
-        const row = payload.new || payload.old;
-        if (!row) return;
-        setData((current) => {
-          if (table === "score_members") {
-            if (payload.eventType === "DELETE")
-              return { ...current, members: current.members.filter((m) => m.id !== row.id) };
-            const member = { id: row.id, name: row.name, color: row.color, active: row.active, sortOrder: row.sort_order };
-            const exists = current.members.some((m) => m.id === member.id);
-            return { ...current, members: exists ? current.members.map((m) => m.id === member.id ? member : m) : [...current.members, member].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)) };
-          }
-          if (table === "score_sessions") {
-            const exists = current.sessions.some((s) => s.id === row.id);
-            const session = { id: row.id, name: row.name, createdAt: row.created_at, participantIds: [], rows: [] };
-            return { ...current, sessions: exists ? current.sessions.map((s) => s.id === row.id ? { ...s, ...session, rows: s.rows } : s) : [...current.sessions, session] };
-          }
-          if (table === "score_rounds") {
-            const updated = current.sessions.map((s) => {
-              if (s.id !== row.session_id) return s;
-              const exists = s.rows.some((r) => r.id === row.id);
-              const round = { id: row.id, roundNo: row.round_no, scores: {}, entered: [], participantIds: [], autoId: row.auto_member_id || undefined, finalized: Boolean(row.finalized), isZeroSum: Boolean(row.is_zero_sum) };
-              return { ...s, rows: exists ? s.rows.map((r) => r.id === row.id ? { ...r, ...round, scores: r.scores, entered: r.entered, participantIds: r.participantIds } : r) : [...s.rows, round].sort((a, b) => (a.roundNo || 0) - (b.roundNo || 0)) };
+    let active = true;
+    const client = remote.client;
+    const roomId = remote.roomId;
+    const channel = client.channel(`score-room-${roomId}`);
+    ["score_members", "score_sessions", "score_rounds", "round_scores"].forEach(
+      (table) => {
+        channel.on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table,
+            filter: `room_id=eq.${roomId}`,
+          },
+          (payload) => {
+            const row = payload.new || payload.old;
+            if (!row) return;
+            setData((current) => {
+              if (table === "score_members") {
+                if (payload.eventType === "DELETE")
+                  return {
+                    ...current,
+                    members: current.members.filter((m) => m.id !== row.id),
+                  };
+                const member = {
+                  id: row.id,
+                  name: row.name,
+                  color: row.color,
+                  active: row.active,
+                  sortOrder: row.sort_order,
+                };
+                const exists = current.members.some((m) => m.id === member.id);
+                return {
+                  ...current,
+                  members: exists
+                    ? current.members.map((m) =>
+                        m.id === member.id ? member : m,
+                      )
+                    : [...current.members, member].sort(
+                        (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0),
+                      ),
+                };
+              }
+              if (table === "score_sessions") {
+                const exists = current.sessions.some((s) => s.id === row.id);
+                const session = {
+                  id: row.id,
+                  name: row.name,
+                  createdAt: row.created_at,
+                  participantIds: [],
+                  rows: [],
+                };
+                return {
+                  ...current,
+                  sessions: exists
+                    ? current.sessions.map((s) =>
+                        s.id === row.id
+                          ? { ...s, ...session, rows: s.rows }
+                          : s,
+                      )
+                    : [...current.sessions, session],
+                };
+              }
+              if (table === "score_rounds") {
+                const updated = current.sessions.map((s) => {
+                  if (s.id !== row.session_id) return s;
+                  const exists = s.rows.some((r) => r.id === row.id);
+                  const round = {
+                    id: row.id,
+                    roundNo: row.round_no,
+                    scores: {},
+                    entered: [],
+                    participantIds: [],
+                    autoId: row.auto_member_id || undefined,
+                    finalized: Boolean(row.finalized),
+                    isZeroSum: Boolean(row.is_zero_sum),
+                  };
+                  return {
+                    ...s,
+                    rows: exists
+                      ? s.rows.map((r) =>
+                          r.id === row.id
+                            ? {
+                                ...r,
+                                ...round,
+                                scores: r.scores,
+                                entered: r.entered,
+                                participantIds: r.participantIds,
+                              }
+                            : r,
+                        )
+                      : [...s.rows, round].sort(
+                          (a, b) => (a.roundNo || 0) - (b.roundNo || 0),
+                        ),
+                  };
+                });
+                return { ...current, sessions: updated };
+              }
+              const updated = current.sessions.map((s) => ({
+                ...s,
+                rows: s.rows.map((r) => {
+                  if (r.id !== row.round_id) return r;
+                  const participantIds = new Set(r.participantIds || []);
+                  participantIds.add(row.member_id);
+                  const entered = new Set(r.entered || []);
+                  if (row.entered) entered.add(row.member_id);
+                  else entered.delete(row.member_id);
+                  return {
+                    ...r,
+                    participantIds: [...participantIds],
+                    entered: [...entered],
+                    scores: {
+                      ...r.scores,
+                      [row.member_id]:
+                        row.entered ||
+                        r.finalized ||
+                        r.autoId === row.member_id ||
+                        Number(row.score) !== 0
+                          ? Number(row.score)
+                          : "",
+                    },
+                  };
+                }),
+              }));
+              return { ...current, sessions: updated };
             });
-            return { ...current, sessions: updated };
-          }
-          const updated = current.sessions.map((s) => ({ ...s, rows: s.rows.map((r) => {
-            if (r.id !== row.round_id) return r;
-            const participantIds = new Set(r.participantIds || []);
-            participantIds.add(row.member_id);
-            const entered = new Set(r.entered || []);
-            if (row.entered) entered.add(row.member_id); else entered.delete(row.member_id);
-            return { ...r, participantIds: [...participantIds], entered: [...entered], scores: { ...r.scores, [row.member_id]: row.entered || r.finalized || r.autoId === row.member_id || Number(row.score) !== 0 ? Number(row.score) : "" } };
-          }) }));
-          return { ...current, sessions: updated };
-        });
-      });
+          },
+        );
+      },
+    );
+    channel.subscribe((status, error) => {
+      if (!active) return;
+      if (status === "SUBSCRIBED") {
+        setRemote((state) =>
+          state.roomId === roomId
+            ? {
+                ...state,
+                realtimeStatus: "connected",
+                realtimeError: undefined,
+              }
+            : state,
+        );
+      } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+        setRemote((state) =>
+          state.roomId === roomId
+            ? {
+                ...state,
+                realtimeStatus: "error",
+                realtimeError: error?.message || status,
+              }
+            : state,
+        );
+      }
     });
-    channel.subscribe();
     return () => {
-      remote.client.removeChannel(channel);
+      active = false;
+      client.removeChannel(channel);
     };
-  }, [remote]);
+  }, [remote.status, remote.client, remote.roomId]);
   useEffect(() => {
     document.documentElement.dataset.theme = data.theme;
   }, [data.theme]);
@@ -676,24 +879,77 @@ function App() {
       sessions: d.sessions.map((s) => (s.id === d.activeSessionId ? fn(s) : s)),
     }));
   function persistMember(member) {
-    enqueueWrite((client, roomId) => client.rpc("save_score_member", {
-      p_room_id: roomId,
-      p_member_id: member.id,
-      p_name: member.name,
-      p_color: member.color,
-      p_active: Boolean(member.active),
-      p_sort_order: member.sortOrder ?? data.members.findIndex((m) => m.id === member.id),
-    }));
+    enqueueWrite((client, roomId) =>
+      client.rpc("save_score_member", {
+        p_room_id: roomId,
+        p_member_id: member.id,
+        p_name: member.name,
+        p_color: member.color,
+        p_active: Boolean(member.active),
+        p_sort_order:
+          member.sortOrder ?? data.members.findIndex((m) => m.id === member.id),
+      }),
+    );
   }
   function toggleMemberParticipation(memberId) {
     const member = data.members.find((item) => item.id === memberId);
     if (!member) return;
     const next = { ...member, active: !member.active };
+    const nextActiveIds = new Set(
+      data.members
+        .filter((item) => (item.id === memberId ? next.active : item.active))
+        .map((item) => item.id),
+    );
+    const updatedOpenRounds = !next.active
+      ? (current?.rows || [])
+          .filter((row) => !row.finalized)
+          .map((row) => removeInactiveFromOpenRound(row, nextActiveIds))
+      : [];
     setData((d) => ({
       ...d,
-      members: d.members.map((item) => item.id === memberId ? next : item),
+      members: d.members.map((item) => (item.id === memberId ? next : item)),
+      sessions: d.sessions.map((session) =>
+        session.id !== d.activeSessionId
+          ? session
+          : {
+              ...session,
+              rows: session.rows.map(
+                (row) =>
+                  updatedOpenRounds.find((updated) => updated.id === row.id) ||
+                  row,
+              ),
+            },
+      ),
     }));
     persistMember(next);
+    if (updatedOpenRounds.length) {
+      enqueueWrite(async (client, roomId) => {
+        for (const row of updatedOpenRounds) {
+          const scores = {};
+          for (const id of row.participantIds || []) {
+            const wasInactive = !nextActiveIds.has(id);
+            const wasAuto = id === row.autoId;
+            if (
+              wasInactive ||
+              wasAuto ||
+              (row.scores[id] === "" && !(row.entered || []).includes(id))
+            ) {
+              scores[id] = {
+                score: Number(row.scores[id]) || 0,
+                entered: (row.entered || []).includes(id),
+              };
+            }
+          }
+          const { error } = await client.rpc("save_round_scores", {
+            p_room_id: roomId,
+            p_round_id: row.id,
+            p_scores: scores,
+            p_auto_member_id: row.autoId || null,
+          });
+          if (error) throw error;
+        }
+      });
+    }
   }
   const totals = useMemo(
     () =>
@@ -711,43 +967,69 @@ function App() {
     if (!blank && !Number.isFinite(val)) return;
     const sourceRound = current?.rows?.find((row) => row.id === rowId);
     if (!sourceRound) return;
-    const participants = sourceRound.participantIds || roundMembers.map((member) => member.id);
+    const participants = participantsForRound(sourceRound);
     if (!participants.includes(memberId)) return;
     const oldAutoId = sourceRound.autoId;
+    const enteredBeforeRaw = sourceRound.entered || [];
+    const enteredBefore = enteredBeforeRaw.filter((id) => {
+      const score = sourceRound.scores?.[id];
+      const hasNumber = score !== "" && score != null && Number.isFinite(Number(score));
+      // Finalizing a blank row fills the unentered cells with zero. When reopening
+      // that row, those generated zeros must not count as manual entries.
+      const wasFilledZero = sourceRound.finalized && hasNumber && Number(score) === 0;
+      return participants.includes(id) && hasNumber && !wasFilledZero;
+    });
     const entered = blank
-      ? (sourceRound.entered || []).filter((id) => id !== memberId)
-      : sourceRound.entered?.includes(memberId)
-        ? sourceRound.entered
-        : [...(sourceRound.entered || []), memberId];
+      ? enteredBefore.filter((id) => id !== memberId)
+      : enteredBefore.includes(memberId)
+        ? enteredBefore
+        : [...enteredBefore, memberId];
     const scores = {
       ...sourceRound.scores,
       [memberId]: blank ? "" : val,
     };
+    const inactiveSnapshotIds = (sourceRound.participantIds || [])
+      .filter((id) => !participants.includes(id));
+    inactiveSnapshotIds.forEach((id) => { scores[id] = 0; });
     const missing = participants.filter((id) => !entered.includes(id));
+    const shouldAutoCalculate = entered.length === participants.length - 1 && missing.length === 1;
+    const enteredSum = entered.reduce((sum, id) => sum + (Number(scores[id]) || 0), 0);
     let autoId;
-    if (entered.length === participants.length - 1 && missing.length === 1) {
+    if (shouldAutoCalculate) {
       autoId = missing[0];
-      scores[autoId] = -entered.reduce((sum, id) => sum + (Number(scores[id]) || 0), 0);
+      scores[autoId] = -enteredSum;
     } else {
-      missing.forEach((id) => { scores[id] = ""; });
+      missing.forEach((id) => {
+        scores[id] = "";
+      });
     }
-    const sum = participants.reduce((value, id) => value + (Number(scores[id]) || 0), 0);
-    const changedRound = { ...sourceRound, entered, scores, autoId, finalized: false, isZeroSum: sum === 0 };
+    const sum = participants.reduce(
+      (value, id) => value + (Number(scores[id]) || 0),
+      0,
+    );
+    const changedRound = {
+      ...sourceRound,
+      entered,
+      scores,
+      autoId,
+      finalized: false,
+      isZeroSum: sum === 0,
+    };
     setCurrent((session) => ({
       ...session,
-      rows: session.rows.map((row) => row.id === rowId ? changedRound : row),
+      rows: session.rows.map((row) => (row.id === rowId ? changedRound : row)),
     }));
     enqueueWrite(async (client, roomId) => {
-      const scores = {
-        [memberId]: { score: blank ? 0 : val, entered: !blank },
-      };
-      if (changedRound.autoId && changedRound.autoId !== memberId) {
-        scores[changedRound.autoId] = {
-          score: Number(changedRound.scores[changedRound.autoId]) || 0,
-          entered: false,
-        };
-      }
-      if (oldAutoId && oldAutoId !== changedRound.autoId && oldAutoId !== memberId) {
+      const scores = Object.fromEntries(
+        (sourceRound.participantIds || participants).map((id) => {
+          const isInactive = inactiveSnapshotIds.includes(id);
+          return [id, {
+            score: isInactive ? 0 : Number(changedRound.scores[id]) || 0,
+            entered: !isInactive && changedRound.entered.includes(id),
+          }];
+        }),
+      );
+      if (oldAutoId && !Object.hasOwn(scores, oldAutoId)) {
         scores[oldAutoId] = { score: 0, entered: false };
       }
       const { error } = await client.rpc("save_round_scores", {
@@ -774,11 +1056,12 @@ function App() {
     }));
     const pending = rows.filter((row) => !row.finalized);
     for (const row of pending) {
-      const participants = row.participantIds || roundMembers.map((member) => member.id);
-      const entered = [...new Set(row.entered || [])].filter((id) => participants.includes(id));
+      const participants = participantsForRound(row);
+      const entered = [...new Set(row.entered || [])].filter((id) =>
+        participants.includes(id),
+      );
       const scores = { ...row.scores };
-      const missing = participants
-        .filter((id) => !entered.includes(id));
+      const missing = participants.filter((id) => !entered.includes(id));
       if (entered.length === participants.length - 1 && missing.length === 1) {
         scores[missing[0]] = -entered.reduce(
           (sum, id) => sum + (Number(scores[id]) || 0),
@@ -792,7 +1075,7 @@ function App() {
         );
         if (sum !== 0) {
           setParticipantWarning(
-          `Tổng điểm lượt ${row.roundNo || rows.indexOf(row) + 1} là ${fmt(sum)}. Hãy cân bằng lượt về 0 trước khi thêm lượt mới.`,
+            `Tổng điểm lượt ${row.roundNo || rows.indexOf(row) + 1} là ${fmt(sum)}. Hãy cân bằng lượt về 0 trước khi thêm lượt mới.`,
           );
           return;
         }
@@ -823,10 +1106,15 @@ function App() {
         p_round_no: rows.length + 1,
         p_finalize: pending.map((row) => ({
           id: row.id,
-          scores: Object.fromEntries(Object.entries(row.scores).map(([id, score]) => [
-            id,
-            { score: Number(score) || 0, entered: (row.entered || []).includes(id) },
-          ])),
+          scores: Object.fromEntries(
+            Object.entries(row.scores).map(([id, score]) => [
+              id,
+              {
+                score: Number(score) || 0,
+                entered: (row.entered || []).includes(id),
+              },
+            ]),
+          ),
           auto_member_id: row.autoId || null,
         })),
       });
@@ -1080,15 +1368,19 @@ function App() {
               </div>
               <div className="sync-state">
                 <i
-                  className={`online-dot ${remote.status === "error" ? "offline-dot" : ""}`}
+                  className={`online-dot ${remote.status === "error" || remote.realtimeStatus === "error" ? "offline-dot" : ""}`}
                 />
-                <span>
+                <span title={remote.realtimeError || remote.error || undefined}>
                   {remote.status === "connected"
-                    ? remote.error
-                      ? "Chưa lưu được"
-                      : saved
-                      ? "Đã đồng bộ"
-                      : "Đang lưu"
+                    ? remote.realtimeStatus === "error"
+                      ? "Lỗi realtime"
+                      : remote.realtimeStatus !== "connected"
+                        ? "Đang kết nối realtime"
+                        : remote.error
+                          ? "Chưa lưu được"
+                          : saved
+                            ? "Đã đồng bộ"
+                            : "Đang lưu"
                     : remote.status === "connecting" ||
                         remote.status === "loading"
                       ? "Đang kết nối"
@@ -1241,12 +1533,26 @@ function App() {
 
             <div className="table-meta">
               <span>{current?.rows.length || 0} ván</span>
-              <span className={`score-save-state ${remote.error ? "error" : ""}`}>
+              <span
+                className={`score-save-state ${remote.error || remote.realtimeStatus === "error" ? "error" : ""}`}
+                title={remote.realtimeError || remote.error || undefined}
+              >
                 {remote.status === "connected"
-                  ? remote.error ? "Chưa đồng bộ" : saved ? "Đã đồng bộ" : "Đang lưu…"
-                  : remote.status === "loading" || remote.status === "connecting"
+                  ? remote.realtimeStatus === "error"
+                    ? "Lỗi realtime"
+                    : remote.realtimeStatus !== "connected"
+                      ? "Đang kết nối realtime…"
+                      : remote.error
+                        ? "Chưa đồng bộ"
+                        : saved
+                          ? "Đã đồng bộ"
+                          : "Đang lưu…"
+                  : remote.status === "loading" ||
+                      remote.status === "connecting"
                     ? "Đang kết nối…"
-                    : remote.status === "error" ? "Lỗi kết nối" : "Lưu trên thiết bị"}
+                    : remote.status === "error"
+                      ? "Lỗi kết nối"
+                      : "Lưu trên thiết bị"}
               </span>
             </div>
             <div className="score-table-wrap">
@@ -1290,30 +1596,43 @@ function App() {
                     return (
                       <tr key={row.id}>
                         <th className="round-num">
-                          <span>{String(row.roundNo || idx + 1).padStart(2, "0")}</span>
+                          <span>
+                            {String(row.roundNo || idx + 1).padStart(2, "0")}
+                          </span>
                           {row.isZeroSum === false && (
-                            <span className="round-warning" title="Lượt này chưa cân bằng về 0" aria-label="Lượt chưa cân bằng">
+                            <span
+                              className="round-warning"
+                              title="Lượt này chưa cân bằng về 0"
+                              aria-label="Lượt chưa cân bằng"
+                            >
                               <Icon name="warning" size={15} />
                             </span>
                           )}
                         </th>
                         {visibleScoreMembers.map((m) => {
                           const draftKey = `${row.id}-${m.id}`;
-                          const participates = (row.participantIds || []).includes(m.id);
+                          const participates = (
+                            row.participantIds || []
+                          ).includes(m.id);
                           return (
                             <td
                               key={m.id}
                               className={`${m.id === row.autoId ? "auto-cell" : ""} ${!participates ? "nonparticipant-cell" : ""}`}
-                              title={!participates && !row.finalized ? "Thành viên bắt đầu tham gia từ lượt tiếp theo" : undefined}
+                              title={
+                                !participates && !row.finalized
+                                  ? "Thành viên bắt đầu tham gia từ lượt tiếp theo"
+                                  : undefined
+                              }
                             >
                               <div className="cell-content">
                                 <input
                                   aria-label={`Lượt ${idx + 1}, ${m.name}`}
                                   value={
-                                    !participates ? 0 :
-                                    cellDrafts[draftKey] ??
-                                    row.scores[m.id] ??
-                                    (row.finalized ? 0 : "")
+                                    !participates
+                                      ? 0
+                                      : (cellDrafts[draftKey] ??
+                                        row.scores[m.id] ??
+                                        (row.finalized ? 0 : ""))
                                   }
                                   disabled={!participates}
                                   onChange={(e) => {
