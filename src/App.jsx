@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
 const seed = {
@@ -57,6 +57,58 @@ const normalizeState = (state) => {
     return { ...session, participantIds, rows };
   });
   return { ...state, members, sessions };
+};
+const stateFromNormalizedRows = (members, sessions, rounds, scoreRows, theme) => {
+  const entriesByRound = new Map();
+  scoreRows.forEach((entry) => {
+    const entries = entriesByRound.get(entry.round_id) || [];
+    entries.push(entry);
+    entriesByRound.set(entry.round_id, entries);
+  });
+  const normalizedSessions = sessions.map((session) => ({
+    id: session.id,
+    name: session.name,
+    createdAt: session.created_at,
+    participantIds: [],
+    rows: rounds
+      .filter((round) => round.session_id === session.id)
+      .sort((a, b) => a.round_no - b.round_no)
+      .map((round) => {
+        const entries = entriesByRound.get(round.id) || [];
+        return {
+          id: round.id,
+          scores: Object.fromEntries(
+            entries.map((entry) => [
+              entry.member_id,
+              entry.entered || round.finalized || round.auto_member_id === entry.member_id
+                ? Number(entry.score)
+                : "",
+            ]),
+          ),
+          entered: entries.filter((entry) => entry.entered).map((entry) => entry.member_id),
+          participantIds: entries.map((entry) => entry.member_id),
+          autoId: round.auto_member_id || undefined,
+          finalized: Boolean(round.finalized),
+          isZeroSum: Boolean(round.is_zero_sum),
+          roundNo: round.round_no,
+        };
+      }),
+  }));
+  const activeSession = normalizedSessions.find(
+    (session) => sessions.find((item) => item.id === session.id)?.ended_at == null,
+  ) || normalizedSessions.at(-1);
+  return {
+    members: members.map((member) => ({
+      id: member.id,
+      name: member.name,
+      color: member.color,
+      active: Boolean(member.active),
+      sortOrder: member.sort_order,
+    })),
+    sessions: normalizedSessions,
+    activeSessionId: activeSession?.id,
+    theme,
+  };
 };
 const readStore = () => {
   try {
@@ -120,6 +172,12 @@ function Icon({ name, size = 20 }) {
       </>
     ),
     check: <path d="m5 12 4 4L19 6" />,
+    warning: (
+      <>
+        <path d="m10.3 3.9-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3.1l-8-14a2 2 0 0 0-3.4 0Z" />
+        <path d="M12 9v4m0 4h.01" />
+      </>
+    ),
     settings: (
       <>
         <circle cx="12" cy="12" r="3" />
@@ -421,6 +479,9 @@ function App() {
   const [roomDraft, setRoomDraft] = useState("");
   const [roomError, setRoomError] = useState("");
   const [copied, setCopied] = useState(false);
+  const pendingWrites = useRef(0);
+  const writeQueue = useRef(Promise.resolve());
+  const pageInitialized = useRef(false);
   const current =
     data.sessions.find((s) => s.id === data.activeSessionId) ||
     data.sessions.at(-1);
@@ -447,20 +508,49 @@ function App() {
     );
     setRoomModal(true);
   }
-  // The scoring sheet always follows the current active member switches.
+  // A round's participantIds are a snapshot taken when the round is created.
   const roundMembers = data.members.filter((member) => member.active);
-  const rosterLocked = Boolean(
-    current?.rows?.some(
-      (row) => row.finalized || (row.entered || []).length > 0,
-    ),
-  );
+  // The scoring sheet only renders members currently enabled in member management.
+  // The round snapshot still includes anyone who was active when that round began.
+  const visibleScoreMembers = roundMembers;
+  const roomIsReady = remote.status === "connected" && remote.client && remote.roomId;
+
+  function enqueueWrite(task) {
+    if (!roomIsReady) return Promise.resolve();
+    pendingWrites.current += 1;
+    setSaved(false);
+    setRemote((state) => ({ ...state, error: undefined }));
+    const run = writeQueue.current.then(async () => {
+      const result = await task(remote.client, remote.roomId);
+      if (result?.error) throw result.error;
+      return result;
+    });
+    writeQueue.current = run.then(() => {
+      pendingWrites.current = Math.max(0, pendingWrites.current - 1);
+      if (pendingWrites.current === 0) setSaved(true);
+    }, (error) => {
+      console.error("Supabase write failed:", error);
+      setRemote((state) => ({ ...state, error: error.message }));
+      setSaved(false);
+      pendingWrites.current = Math.max(0, pendingWrites.current - 1);
+      if (pendingWrites.current === 0) setSaved(false);
+    });
+    return run.catch(() => null);
+  }
 
   useEffect(() => {
-    setSaved(false);
     localStorage.setItem("diem-chung-v1", JSON.stringify(data));
-    const t = setTimeout(() => setSaved(true), 250);
-    return () => clearTimeout(t);
   }, [data]);
+  useEffect(() => {
+    const storedPage = sessionStorage.getItem("diem-chung-page");
+    if (!pageInitialized.current) {
+      if (["score", "stats", "members"].includes(storedPage)) setPage(storedPage);
+      pageInitialized.current = true;
+    }
+  }, []);
+  useEffect(() => {
+    if (pageInitialized.current) sessionStorage.setItem("diem-chung-page", page);
+  }, [page]);
   useEffect(() => {
     const url = import.meta.env.VITE_SUPABASE_URL,
       key = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -487,17 +577,21 @@ function App() {
           throw new Error("Không tìm thấy phòng này. Kiểm tra lại mã phòng.");
         if (!alive) return;
         setRemote({ status: "loading", client, roomId: membership.room_id });
-        const { data: record, error: readError } = await client
-          .from("rooms")
-          .select("state")
-          .eq("id", membership.room_id)
-          .single();
-        if (readError) throw readError;
-        if (record?.state?.sessions && alive) {
-          const restoredState = normalizeState(record.state);
-          setData(restoredState);
-          if (restoredState.theme)
-            document.documentElement.dataset.theme = restoredState.theme;
+        const [memberResult, sessionResult, roundResult, scoreResult] =
+          await Promise.all([
+            client.from("score_members").select("*").eq("room_id", membership.room_id).order("sort_order"),
+            client.from("score_sessions").select("*").eq("room_id", membership.room_id).order("created_at"),
+            client.from("score_rounds").select("*").eq("room_id", membership.room_id).order("round_no"),
+            client.from("round_scores").select("*").eq("room_id", membership.room_id),
+          ]);
+        const loadError = memberResult.error || sessionResult.error || roundResult.error || scoreResult.error;
+        if (loadError) throw loadError;
+        if (alive) {
+          setData((local) => stateFromNormalizedRows(
+            memberResult.data || [], sessionResult.data || [],
+            roundResult.data || [], scoreResult.data || [], local.theme,
+          ));
+          setSaved(true);
         }
         if (alive)
           setRemote({
@@ -526,43 +620,53 @@ function App() {
   useEffect(() => {
     if (remote.status !== "connected" || !remote.client || !remote.roomId)
       return;
-    const channel = remote.client
-      .channel(`score-room-${remote.roomId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "rooms",
-          filter: `id=eq.${remote.roomId}`,
-        },
-        (payload) => {
-          if (payload.new.state?.sessions)
-            setData((current) => {
-              const incoming = normalizeState(payload.new.state);
-              return JSON.stringify(current) === JSON.stringify(incoming)
-                ? current
-                : incoming;
+    const channel = remote.client.channel(`score-room-${remote.roomId}`);
+    ["score_members", "score_sessions", "score_rounds", "round_scores"].forEach((table) => {
+      channel.on("postgres_changes", {
+        event: "*", schema: "public", table,
+        filter: `room_id=eq.${remote.roomId}`,
+      }, (payload) => {
+        const row = payload.new || payload.old;
+        if (!row) return;
+        setData((current) => {
+          if (table === "score_members") {
+            if (payload.eventType === "DELETE")
+              return { ...current, members: current.members.filter((m) => m.id !== row.id) };
+            const member = { id: row.id, name: row.name, color: row.color, active: row.active, sortOrder: row.sort_order };
+            const exists = current.members.some((m) => m.id === member.id);
+            return { ...current, members: exists ? current.members.map((m) => m.id === member.id ? member : m) : [...current.members, member].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)) };
+          }
+          if (table === "score_sessions") {
+            const exists = current.sessions.some((s) => s.id === row.id);
+            const session = { id: row.id, name: row.name, createdAt: row.created_at, participantIds: [], rows: [] };
+            return { ...current, sessions: exists ? current.sessions.map((s) => s.id === row.id ? { ...s, ...session, rows: s.rows } : s) : [...current.sessions, session] };
+          }
+          if (table === "score_rounds") {
+            const updated = current.sessions.map((s) => {
+              if (s.id !== row.session_id) return s;
+              const exists = s.rows.some((r) => r.id === row.id);
+              const round = { id: row.id, roundNo: row.round_no, scores: {}, entered: [], participantIds: [], autoId: row.auto_member_id || undefined, finalized: Boolean(row.finalized), isZeroSum: Boolean(row.is_zero_sum) };
+              return { ...s, rows: exists ? s.rows.map((r) => r.id === row.id ? { ...r, ...round, scores: r.scores, entered: r.entered, participantIds: r.participantIds } : r) : [...s.rows, round].sort((a, b) => (a.roundNo || 0) - (b.roundNo || 0)) };
             });
-        },
-      )
-      .subscribe();
+            return { ...current, sessions: updated };
+          }
+          const updated = current.sessions.map((s) => ({ ...s, rows: s.rows.map((r) => {
+            if (r.id !== row.round_id) return r;
+            const participantIds = new Set(r.participantIds || []);
+            participantIds.add(row.member_id);
+            const entered = new Set(r.entered || []);
+            if (row.entered) entered.add(row.member_id); else entered.delete(row.member_id);
+            return { ...r, participantIds: [...participantIds], entered: [...entered], scores: { ...r.scores, [row.member_id]: row.entered || r.finalized || r.autoId === row.member_id || Number(row.score) !== 0 ? Number(row.score) : "" } };
+          }) }));
+          return { ...current, sessions: updated };
+        });
+      });
+    });
+    channel.subscribe();
     return () => {
       remote.client.removeChannel(channel);
     };
   }, [remote]);
-  useEffect(() => {
-    if (remote.status !== "connected" || !remote.client || !room) return;
-    const timer = setTimeout(async () => {
-      const { error } = await remote.client.rpc("save_room_state", {
-        p_code: room,
-        p_state: data,
-      });
-      if (error)
-        setRemote((v) => ({ ...v, status: "error", error: error.message }));
-    }, 450);
-    return () => clearTimeout(timer);
-  }, [data, remote, room]);
   useEffect(() => {
     document.documentElement.dataset.theme = data.theme;
   }, [data.theme]);
@@ -571,53 +675,25 @@ function App() {
       ...d,
       sessions: d.sessions.map((s) => (s.id === d.activeSessionId ? fn(s) : s)),
     }));
-  function toggleMemberParticipation(memberId) {
-    setData((d) => {
-      const target = d.members.find((member) => member.id === memberId);
-      const nextActive = !target?.active;
-      const members = d.members.map((member) =>
-        member.id === memberId ? { ...member, active: nextActive } : member,
-      );
-      return {
-        ...d,
-        members,
-        sessions: d.sessions.map((session) => {
-          if (session.id !== d.activeSessionId) return session;
-          if (!rosterLocked)
-            return {
-              ...session,
-              participantIds: members
-                .filter((member) => member.active)
-                .map((member) => member.id),
-            };
-          if (nextActive && !(session.participantIds || []).includes(memberId))
-            return addMemberToSession(session, memberId);
-          return session;
-        }),
-      };
-    });
+  function persistMember(member) {
+    enqueueWrite((client, roomId) => client.rpc("save_score_member", {
+      p_room_id: roomId,
+      p_member_id: member.id,
+      p_name: member.name,
+      p_color: member.color,
+      p_active: Boolean(member.active),
+      p_sort_order: member.sortOrder ?? data.members.findIndex((m) => m.id === member.id),
+    }));
   }
-  function addMemberToSession(session, memberId) {
-    const participantIds = [...(session.participantIds || []), memberId];
-    return {
-      ...session,
-      participantIds,
-      rows: session.rows.map((row) => {
-        const scores = { ...row.scores };
-        if (row.finalized) {
-          scores[memberId] = 0;
-          return {
-            ...row,
-            scores,
-            entered: participantIds,
-            autoId: undefined,
-          };
-        }
-        if (row.autoId) scores[row.autoId] = "";
-        scores[memberId] = "";
-        return { ...row, scores, autoId: undefined };
-      }),
-    };
+  function toggleMemberParticipation(memberId) {
+    const member = data.members.find((item) => item.id === memberId);
+    if (!member) return;
+    const next = { ...member, active: !member.active };
+    setData((d) => ({
+      ...d,
+      members: d.members.map((item) => item.id === memberId ? next : item),
+    }));
+    persistMember(next);
   }
   const totals = useMemo(
     () =>
@@ -630,39 +706,57 @@ function App() {
 
   function changeCell(rowId, memberId, rawValue) {
     const blank = rawValue === "";
-    const val = rawValue === "" || rawValue === "-" ? 0 : Number(rawValue);
-    setCurrent((session) => {
-      const rows = session.rows.map((row) => {
-        if (row.id !== rowId) return row;
-        const entered = blank
-          ? (row.entered || []).filter((id) => id !== memberId)
-          : row.entered?.includes(memberId)
-            ? row.entered
-            : [...(row.entered || []), memberId];
-        const scores = {
-          ...row.scores,
-          [memberId]: blank ? "" : Number.isFinite(val) ? val : 0,
+    if (rawValue === "-") return;
+    const val = blank ? 0 : Number(rawValue);
+    if (!blank && !Number.isFinite(val)) return;
+    const sourceRound = current?.rows?.find((row) => row.id === rowId);
+    if (!sourceRound) return;
+    const participants = sourceRound.participantIds || roundMembers.map((member) => member.id);
+    if (!participants.includes(memberId)) return;
+    const oldAutoId = sourceRound.autoId;
+    const entered = blank
+      ? (sourceRound.entered || []).filter((id) => id !== memberId)
+      : sourceRound.entered?.includes(memberId)
+        ? sourceRound.entered
+        : [...(sourceRound.entered || []), memberId];
+    const scores = {
+      ...sourceRound.scores,
+      [memberId]: blank ? "" : val,
+    };
+    const missing = participants.filter((id) => !entered.includes(id));
+    let autoId;
+    if (entered.length === participants.length - 1 && missing.length === 1) {
+      autoId = missing[0];
+      scores[autoId] = -entered.reduce((sum, id) => sum + (Number(scores[id]) || 0), 0);
+    } else {
+      missing.forEach((id) => { scores[id] = ""; });
+    }
+    const sum = participants.reduce((value, id) => value + (Number(scores[id]) || 0), 0);
+    const changedRound = { ...sourceRound, entered, scores, autoId, finalized: false, isZeroSum: sum === 0 };
+    setCurrent((session) => ({
+      ...session,
+      rows: session.rows.map((row) => row.id === rowId ? changedRound : row),
+    }));
+    enqueueWrite(async (client, roomId) => {
+      const scores = {
+        [memberId]: { score: blank ? 0 : val, entered: !blank },
+      };
+      if (changedRound.autoId && changedRound.autoId !== memberId) {
+        scores[changedRound.autoId] = {
+          score: Number(changedRound.scores[changedRound.autoId]) || 0,
+          entered: false,
         };
-        const missing = roundMembers
-          .map((member) => member.id)
-          .filter((id) => !entered.includes(id));
-        let autoId;
-        if (
-          entered.length === roundMembers.length - 1 &&
-          missing.length === 1
-        ) {
-          autoId = missing[0];
-          scores[autoId] = -entered.reduce(
-            (sum, id) => sum + (Number(scores[id]) || 0),
-            0,
-          );
-        } else {
-          missing.forEach((id) => (scores[id] = ""));
-        }
-        return { ...row, entered, scores, autoId, finalized: false };
+      }
+      if (oldAutoId && oldAutoId !== changedRound.autoId && oldAutoId !== memberId) {
+        scores[oldAutoId] = { score: 0, entered: false };
+      }
+      const { error } = await client.rpc("save_round_scores", {
+        p_room_id: roomId,
+        p_round_id: rowId,
+        p_scores: scores,
+        p_auto_member_id: changedRound.autoId || null,
       });
-      console.log(session, rows);
-      return { ...session, rows };
+      if (error) throw error;
     });
   }
   function addRow() {
@@ -680,14 +774,12 @@ function App() {
     }));
     const pending = rows.filter((row) => !row.finalized);
     for (const row of pending) {
-      const entered = [...new Set(row.entered || [])].filter((id) =>
-        roundMembers.some((member) => member.id === id),
-      );
+      const participants = row.participantIds || roundMembers.map((member) => member.id);
+      const entered = [...new Set(row.entered || [])].filter((id) => participants.includes(id));
       const scores = { ...row.scores };
-      const missing = roundMembers
-        .map((member) => member.id)
+      const missing = participants
         .filter((id) => !entered.includes(id));
-      if (entered.length === roundMembers.length - 1 && missing.length === 1) {
+      if (entered.length === participants.length - 1 && missing.length === 1) {
         scores[missing[0]] = -entered.reduce(
           (sum, id) => sum + (Number(scores[id]) || 0),
           0,
@@ -700,7 +792,7 @@ function App() {
         );
         if (sum !== 0) {
           setParticipantWarning(
-            `Tổng điểm lượt ${rows.indexOf(row) + 1} là ${fmt(sum)}. Hãy cân bằng lượt về 0 trước khi thêm lượt mới.`,
+          `Tổng điểm lượt ${row.roundNo || rows.indexOf(row) + 1} là ${fmt(sum)}. Hãy cân bằng lượt về 0 trước khi thêm lượt mới.`,
           );
           return;
         }
@@ -710,14 +802,36 @@ function App() {
       row.entered = entered;
       row.scores = scores;
       row.finalized = true;
+      row.isZeroSum = true;
     }
+    const newId = uid();
     const newRow = {
-      id: uid(),
+      id: newId,
       scores: Object.fromEntries(roundMembers.map((member) => [member.id, ""])),
       entered: [],
+      participantIds: roundMembers.map((member) => member.id),
+      roundNo: rows.length + 1,
+      isZeroSum: true,
       finalized: false,
     };
     setCurrent((session) => ({ ...session, rows: [...rows, newRow] }));
+    enqueueWrite(async (client, roomId) => {
+      const { error } = await client.rpc("advance_score_round", {
+        p_room_id: roomId,
+        p_session_id: current.id,
+        p_round_id: newId,
+        p_round_no: rows.length + 1,
+        p_finalize: pending.map((row) => ({
+          id: row.id,
+          scores: Object.fromEntries(Object.entries(row.scores).map(([id, score]) => [
+            id,
+            { score: Number(score) || 0, entered: (row.entered || []).includes(id) },
+          ])),
+          auto_member_id: row.autoId || null,
+        })),
+      });
+      if (error) throw error;
+    });
     setParticipantWarning("");
     setPage("score");
   }
@@ -729,46 +843,27 @@ function App() {
       id: uid(),
       name,
       active: true,
+      sortOrder: data.members.length,
       color: ["#587c68", "#e1a64b", "#8b78bd", "#df7c69", "#4c91a0"][
         data.members.length % 5
       ],
     };
-    setData((d) => ({
-      ...d,
-      members: [...d.members, member],
-      sessions: d.sessions.map((s) => {
-        const isCurrent = s.id === d.activeSessionId;
-        return {
-          ...s,
-          participantIds:
-            isCurrent && member.active
-              ? [...new Set([...(s.participantIds || []), member.id])]
-              : s.participantIds,
-          rows: s.rows.map((r) => ({
-            ...r,
-            scores: {
-              ...r.scores,
-              // A new member joined after finalized rounds, so those rounds count as 0.
-              [member.id]: isCurrent && !r.finalized ? "" : 0,
-            },
-            entered:
-              isCurrent && r.finalized
-                ? [...new Set([...(r.entered || []), member.id])]
-                : r.entered,
-          })),
-        };
-      }),
-    }));
+    setData((d) => ({ ...d, members: [...d.members, member] }));
+    persistMember(member);
     setNameDraft("");
     setMemberModal(false);
   }
   function renameMember(id, name) {
     const next = name.trim();
     if (!next) return;
+    const updated = data.members.find((member) => member.id === id);
+    if (!updated) return;
+    const nextMember = { ...updated, name: next };
     setData((d) => ({
       ...d,
-      members: d.members.map((m) => (m.id === id ? { ...m, name: next } : m)),
+      members: d.members.map((m) => (m.id === id ? nextMember : m)),
     }));
+    persistMember(nextMember);
   }
   function resetSession() {
     const endedSession = data.sessions.find(
@@ -921,8 +1016,8 @@ function App() {
         activeSessionId: freshSession.id,
         theme: data.theme,
       };
-      const { data: created, error } = await client.rpc("create_room", {
-        p_state: freshRoomState,
+      const { data: created, error } = await client.rpc("create_score_room", {
+        p_session_id: freshSession.id,
       });
       if (error) throw error;
       const m = Array.isArray(created) ? created[0] : created;
@@ -939,21 +1034,21 @@ function App() {
       setRoomError(err.message || "Không thể tạo phòng.");
     }
   }
-  return (
-    <main class="maintenance">
-      <div class="icon">🔧</div>
+  // return (
+  //   <main class="maintenance">
+  //     <div class="icon">🔧</div>
 
-      <div class="status">● ĐANG BẢO TRÌ</div>
+  //     <div class="status">● ĐANG BẢO TRÌ</div>
 
-      <p class="description">Chơi bài thua quá, trút giận lên phần mềm.</p>
+  //     <p class="description">Chơi bài thua quá, trút giận lên phần mềm.</p>
 
-      <div class="notice">
-        Vui lòng quay trở lại sau ít hôm.
-        <br />
-        Đừng có mà hối!
-      </div>
-    </main>
-  );
+  //     <div class="notice">
+  //       Vui lòng quay trở lại sau ít hôm.
+  //       <br />
+  //       Đừng có mà hối!
+  //     </div>
+  //   </main>
+  // );
 
   return (
     <div className="app-shell">
@@ -989,7 +1084,9 @@ function App() {
                 />
                 <span>
                   {remote.status === "connected"
-                    ? saved
+                    ? remote.error
+                      ? "Chưa lưu được"
+                      : saved
                       ? "Đã đồng bộ"
                       : "Đang lưu"
                     : remote.status === "connecting" ||
@@ -1144,13 +1241,20 @@ function App() {
 
             <div className="table-meta">
               <span>{current?.rows.length || 0} ván</span>
+              <span className={`score-save-state ${remote.error ? "error" : ""}`}>
+                {remote.status === "connected"
+                  ? remote.error ? "Chưa đồng bộ" : saved ? "Đã đồng bộ" : "Đang lưu…"
+                  : remote.status === "loading" || remote.status === "connecting"
+                    ? "Đang kết nối…"
+                    : remote.status === "error" ? "Lỗi kết nối" : "Lưu trên thiết bị"}
+              </span>
             </div>
             <div className="score-table-wrap">
               <table className="score-table">
                 <thead>
                   <tr>
                     <th>Tổng</th>
-                    {roundMembers.map((m) => (
+                    {visibleScoreMembers.map((m) => (
                       <td
                         key={m.id}
                         className={
@@ -1165,7 +1269,7 @@ function App() {
                 <thead>
                   <tr>
                     <th className="round-head">Lượt</th>
-                    {roundMembers.map((m) => (
+                    {visibleScoreMembers.map((m) => (
                       <th key={m.id}>
                         <div className="player-column-heading">
                           <span
@@ -1186,23 +1290,32 @@ function App() {
                     return (
                       <tr key={row.id}>
                         <th className="round-num">
-                          {String(idx + 1).padStart(2, "0")}
+                          <span>{String(row.roundNo || idx + 1).padStart(2, "0")}</span>
+                          {row.isZeroSum === false && (
+                            <span className="round-warning" title="Lượt này chưa cân bằng về 0" aria-label="Lượt chưa cân bằng">
+                              <Icon name="warning" size={15} />
+                            </span>
+                          )}
                         </th>
-                        {roundMembers.map((m) => {
+                        {visibleScoreMembers.map((m) => {
                           const draftKey = `${row.id}-${m.id}`;
+                          const participates = (row.participantIds || []).includes(m.id);
                           return (
                             <td
                               key={m.id}
-                              className={m.id === row.autoId ? "auto-cell" : ""}
+                              className={`${m.id === row.autoId ? "auto-cell" : ""} ${!participates ? "nonparticipant-cell" : ""}`}
+                              title={!participates && !row.finalized ? "Thành viên bắt đầu tham gia từ lượt tiếp theo" : undefined}
                             >
                               <div className="cell-content">
                                 <input
                                   aria-label={`Lượt ${idx + 1}, ${m.name}`}
                                   value={
+                                    !participates ? 0 :
                                     cellDrafts[draftKey] ??
                                     row.scores[m.id] ??
-                                    ""
+                                    (row.finalized ? 0 : "")
                                   }
+                                  disabled={!participates}
                                   onChange={(e) => {
                                     setCellDrafts((d) => ({
                                       ...d,

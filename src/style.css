@@ -465,6 +465,13 @@ select:focus-visible {
   font-size: 10px;
   margin-bottom: 8px;
 }
+.score-save-state {
+  margin-left: auto;
+  color: var(--muted, #8b948d);
+}
+.score-save-state.error {
+  color: #cf4f44;
+}
 .score-table-wrap {
   position: relative;
   overflow: auto;
@@ -554,6 +561,20 @@ select:focus-visible {
   width: 48px;
   color: #9aa29a;
   font-size: 10px;
+}
+.round-num {
+  white-space: nowrap;
+}
+.round-warning {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 4px;
+  color: #dc5b4c;
+}
+.nonparticipant-cell input:disabled {
+  color: var(--muted, #9aa29a);
+  opacity: 0.75;
+  cursor: default;
 }
 .row-participant-count {
   display: block;
