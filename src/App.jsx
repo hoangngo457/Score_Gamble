@@ -478,6 +478,8 @@ function App() {
   const [selectedSession, setSelectedSession] = useState("");
   const [saved, setSaved] = useState(true);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState("");
   const [settlement, setSettlement] = useState(null);
   const [cellDrafts, setCellDrafts] = useState({});
   const [participantWarning, setParticipantWarning] = useState("");
@@ -733,6 +735,10 @@ function App() {
           (payload) => {
             const row = payload.new || payload.old;
             if (!row) return;
+            if (table === "score_sessions" && row.ended_at == null) {
+              setPage("score");
+              setSelectedSession("");
+            }
             setData((current) => {
               if (table === "score_members") {
                 if (payload.eventType === "DELETE")
@@ -765,6 +771,7 @@ function App() {
                   id: row.id,
                   name: row.name,
                   createdAt: row.created_at,
+                  endedAt: row.ended_at,
                   participantIds: [],
                   rows: [],
                 };
@@ -777,6 +784,7 @@ function App() {
                           : s,
                       )
                     : [...current.sessions, session],
+                  activeSessionId: row.ended_at == null ? row.id : current.activeSessionId,
                 };
               }
               if (table === "score_rounds") {
@@ -1173,75 +1181,124 @@ function App() {
     }));
     persistMember(nextMember);
   }
-  function resetSession() {
-    const endedSession = data.sessions.find(
-      (s) => s.id === data.activeSessionId,
-    );
-    const balances = data.members.map((member) => ({
-      id: member.id,
-      name: member.name,
-      amount: total(endedSession?.rows || [], member.id),
-    }));
-    const debtors = balances
-      .filter((player) => player.amount < 0)
-      .map((player) => ({ ...player, remaining: -player.amount }));
-    const creditors = balances
-      .filter((player) => player.amount > 0)
-      .map((player) => ({ ...player, remaining: player.amount }));
-    const transfers = [];
-    let debtorIndex = 0;
-    let creditorIndex = 0;
-    while (debtorIndex < debtors.length && creditorIndex < creditors.length) {
-      const debtor = debtors[debtorIndex];
-      const creditor = creditors[creditorIndex];
-      const amount = Math.min(debtor.remaining, creditor.remaining);
-      if (amount > 0) {
-        transfers.push({
-          from: debtor.name,
-          to: creditor.name,
-          amount,
-        });
-      }
-      debtor.remaining -= amount;
-      creditor.remaining -= amount;
-      if (debtor.remaining < 0.000001) debtorIndex += 1;
-      if (creditor.remaining < 0.000001) creditorIndex += 1;
+  async function resetSession() {
+    setResetError("");
+    if (resetBusy) return;
+    if (room && remote.status !== "connected") {
+      setResetError("Chờ kết nối phòng hoàn tất rồi hãy reset để lưu phiên cũ.");
+      return;
     }
+    const endedSession = data.sessions.find((session) => session.id === data.activeSessionId);
+    if (!endedSession) return;
+    setResetBusy(true);
+    setSaved(false);
+    try {
+      const finalizedRows = [...endedSession.rows];
+      const pendingRows = [];
+      for (let index = 0; index < finalizedRows.length; index += 1) {
+        const row = finalizedRows[index];
+        if (row.finalized) continue;
+        const participants = participantsForRound(row);
+        if (participants.length < 2) throw new Error("Lượt " + (row.roundNo || "mới") + " cần ít nhất hai người active.");
+        const entered = [...new Set(row.entered || [])].filter((id) => participants.includes(id));
+        const scores = { ...row.scores };
+        (row.participantIds || []).filter((id) => !participants.includes(id)).forEach((id) => { scores[id] = 0; });
+        const missing = participants.filter((id) => !entered.includes(id));
+        let autoId;
+        if (entered.length === participants.length - 1 && missing.length === 1) {
+          autoId = missing[0];
+          scores[autoId] = -entered.reduce((sum, id) => sum + (Number(scores[id]) || 0), 0);
+        } else {
+          const enteredSum = entered.reduce((sum, id) => sum + (Number(scores[id]) || 0), 0);
+          if (enteredSum !== 0) throw new Error("Tổng điểm lượt " + (row.roundNo || "mới") + " là " + fmt(enteredSum) + ". Cân bằng lượt này về 0 trước khi reset.");
+          missing.forEach((id) => { scores[id] = 0; });
+        }
+        const finalized = { ...row, entered, scores, autoId, finalized: true, isZeroSum: true };
+        finalizedRows[index] = finalized;
+        pendingRows.push(finalized);
+      }
 
-    const now = new Date();
-    const day = new Intl.DateTimeFormat("vi-VN", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    }).format(now);
-    const todays = data.sessions.filter((s) =>
-      s.name.startsWith(`Tổng kết ngày ${day}`),
-    ).length;
-    const archiveName = `Tổng kết ngày ${day}${todays ? ` (${todays + 1})` : ""}`;
-    const fresh = {
-      id: uid(),
-      name: "Phiên hiện tại",
-      createdAt: now.toISOString(),
-      participantIds: data.members
-        .filter((member) => member.active)
-        .map((member) => member.id),
-      rows: [],
-    };
-    setData((d) => ({
-      ...d,
-      sessions: [
-        ...d.sessions.map((s) =>
-          s.id === d.activeSessionId ? { ...s, name: archiveName } : s,
-        ),
-        fresh,
-      ],
-      activeSessionId: fresh.id,
-    }));
-    setSelectedSession("");
-    setConfirmReset(false);
-    setPage("score");
-    setConfirmReset(false);
-    setSettlement({ sessionName: "Xem trước tổng kết", transfers });
+      const now = new Date();
+      const day = new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" }).format(now);
+      const sameDayCount = data.sessions.filter((session) => session.name.startsWith("Tổng kết ngày " + day)).length;
+      const archiveName = "Tổng kết ngày " + day + (sameDayCount ? " (" + (sameDayCount + 1) + ")" : "");
+      const fresh = {
+        id: uid(),
+        name: "Phiên hiện tại",
+        createdAt: now.toISOString(),
+        participantIds: data.members.filter((member) => member.active).map((member) => member.id),
+        rows: [],
+      };
+
+      if (room) {
+        await writeQueue.current;
+        for (const row of pendingRows) {
+          const scores = Object.fromEntries(
+            (row.participantIds || participantsForRound(row)).map((id) => [
+              id,
+              { score: Number(row.scores[id]) || 0, entered: (row.entered || []).includes(id) },
+            ]),
+          );
+          const { error } = await remote.client.rpc("finalize_score_round", {
+            p_room_id: remote.roomId,
+            p_round_id: row.id,
+            p_scores: scores,
+            p_auto_member_id: row.autoId || null,
+          });
+          if (error) throw error;
+        }
+        const { error } = await remote.client.rpc("create_score_session", {
+          p_room_id: remote.roomId,
+          p_session_id: fresh.id,
+          p_name: archiveName,
+        });
+        if (error) throw error;
+      }
+
+      const balances = data.members.map((member) => ({
+        id: member.id,
+        name: member.name,
+        amount: total(finalizedRows, member.id),
+      }));
+      const debtors = balances.filter((player) => player.amount < 0).map((player) => ({ ...player, remaining: -player.amount }));
+      const creditors = balances.filter((player) => player.amount > 0).map((player) => ({ ...player, remaining: player.amount }));
+      const transfers = [];
+      let debtorIndex = 0;
+      let creditorIndex = 0;
+      while (debtorIndex < debtors.length && creditorIndex < creditors.length) {
+        const debtor = debtors[debtorIndex];
+        const creditor = creditors[creditorIndex];
+        const amount = Math.min(debtor.remaining, creditor.remaining);
+        if (amount > 0) transfers.push({ from: debtor.name, to: creditor.name, amount });
+        debtor.remaining -= amount;
+        creditor.remaining -= amount;
+        if (debtor.remaining < 0.000001) debtorIndex += 1;
+        if (creditor.remaining < 0.000001) creditorIndex += 1;
+      }
+
+      setData((state) => ({
+        ...state,
+        sessions: [
+          ...state.sessions.filter((session) => session.id !== fresh.id).map((session) =>
+            session.id === endedSession.id
+              ? { ...session, name: archiveName, endedAt: now.toISOString(), rows: finalizedRows }
+              : session,
+          ),
+          fresh,
+        ],
+        activeSessionId: fresh.id,
+      }));
+      setSelectedSession("");
+      setCellDrafts({});
+      setConfirmReset(false);
+      setPage("score");
+      setSettlement({ sessionName: archiveName, transfers });
+      setSaved(true);
+    } catch (error) {
+      setResetError(error.message || "Không thể lưu phiên cũ và tạo phiên mới.");
+    } finally {
+      setResetBusy(false);
+    }
   }
   async function copyRoomCode() {
     if (!room) return;
@@ -2093,6 +2150,7 @@ function App() {
             <div className="eyebrow">CHỐT PHIÊN</div>
             <h2>Reset và lưu dữ liệu.</h2>
             <p>Sẽ có những con cá phải trả gió!</p>
+            {resetError && <div className="room-error" role="alert">{resetError}</div>}
             <div className="modal-actions">
               <button
                 className="secondary-button"
@@ -2100,8 +2158,8 @@ function App() {
               >
                 Tiếp tục ghi
               </button>
-              <button className="primary-button" onClick={resetSession}>
-                Reset
+              <button className="primary-button" onClick={resetSession} disabled={resetBusy}>
+                {resetBusy ? "Đang lưu…" : "Reset"}
               </button>
             </div>
           </div>
@@ -2127,10 +2185,7 @@ function App() {
             >
               <Icon name="close" />
             </button>
-            {/* <div className="confirm-icon">
-              <Icon name="chart" size={22} />
-            </div>
-            <div className="eyebrow">{settlement.sessionName}</div> */}
+            <div className="eyebrow">{settlement.sessionName}</div>
             <h2 id="settlement-title">Tổng kết ăn chia</h2>
             <p>
               Thời tới thời tới😎:{" "}

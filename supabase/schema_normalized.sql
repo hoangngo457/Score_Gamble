@@ -269,13 +269,13 @@ begin
     select 1 from public.room_members rm
     where rm.room_id = p_room_id and rm.user_id = auth.uid()
   ) then raise exception 'Room access denied'; end if;
-  update public.score_sessions set ended_at = now()
+  update public.score_sessions set ended_at = now(), name = p_name
     where room_id = p_room_id and ended_at is null;
+  if not found then raise exception 'Active session not found'; end if;
   insert into public.score_sessions(room_id, id, name)
-    values (p_room_id, p_session_id, p_name);
+    values (p_room_id, p_session_id, 'Phiên hiện tại');
 end;
 $$;
-
 -- Finalize any open rows and create the next row atomically.
 create or replace function public.advance_score_round(
   p_room_id uuid, p_session_id text, p_round_id text, p_round_no integer,
