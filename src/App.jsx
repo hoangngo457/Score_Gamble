@@ -1208,38 +1208,38 @@ function App() {
       if (creditor.remaining < 0.000001) creditorIndex += 1;
     }
 
-    // const now = new Date();
-    // const day = new Intl.DateTimeFormat("vi-VN", {
-    //   day: "2-digit",
-    //   month: "2-digit",
-    //   year: "numeric",
-    // }).format(now);
-    // const todays = data.sessions.filter((s) =>
-    //   s.name.startsWith(`Tổng kết ngày ${day}`),
-    // ).length;
-    // const archiveName = `Tổng kết ngày ${day}${todays ? ` (${todays + 1})` : ""}`;
-    // const fresh = {
-    //   id: uid(),
-    //   name: "Phiên hiện tại",
-    //   createdAt: now.toISOString(),
-    //   participantIds: data.members
-    //     .filter((member) => member.active)
-    //     .map((member) => member.id),
-    //   rows: [],
-    // };
-    // setData((d) => ({
-    //   ...d,
-    //   sessions: [
-    //     ...d.sessions.map((s) =>
-    //       s.id === d.activeSessionId ? { ...s, name: archiveName } : s,
-    //     ),
-    //     fresh,
-    //   ],
-    //   activeSessionId: fresh.id,
-    // }));
-    // setSelectedSession("");
-    // setConfirmReset(false);
-    // setPage("score");
+    const now = new Date();
+    const day = new Intl.DateTimeFormat("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(now);
+    const todays = data.sessions.filter((s) =>
+      s.name.startsWith(`Tổng kết ngày ${day}`),
+    ).length;
+    const archiveName = `Tổng kết ngày ${day}${todays ? ` (${todays + 1})` : ""}`;
+    const fresh = {
+      id: uid(),
+      name: "Phiên hiện tại",
+      createdAt: now.toISOString(),
+      participantIds: data.members
+        .filter((member) => member.active)
+        .map((member) => member.id),
+      rows: [],
+    };
+    setData((d) => ({
+      ...d,
+      sessions: [
+        ...d.sessions.map((s) =>
+          s.id === d.activeSessionId ? { ...s, name: archiveName } : s,
+        ),
+        fresh,
+      ],
+      activeSessionId: fresh.id,
+    }));
+    setSelectedSession("");
+    setConfirmReset(false);
+    setPage("score");
     setConfirmReset(false);
     setSettlement({ sessionName: "Xem trước tổng kết", transfers });
   }
