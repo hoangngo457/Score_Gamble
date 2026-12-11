@@ -58,6 +58,20 @@ const normalizeState = (state) => {
   });
   return { ...state, members, sessions };
 };
+const fetchAllRoomRows = async (client, table, roomId, orderColumns) => {
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; ; from += pageSize) {
+    let query = client.from(table).select("*").eq("room_id", roomId);
+    for (const column of orderColumns) query = query.order(column);
+    const { data, error } = await query.range(from, from + pageSize - 1);
+    if (error) return { data: null, error };
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  return { data: rows, error: null };
+};
+
 const stateFromNormalizedRows = (
   members,
   sessions,
@@ -652,25 +666,10 @@ function App() {
         setRemote({ status: "loading", client, roomId: membership.room_id });
         const [memberResult, sessionResult, roundResult, scoreResult] =
           await Promise.all([
-            client
-              .from("score_members")
-              .select("*")
-              .eq("room_id", membership.room_id)
-              .order("sort_order"),
-            client
-              .from("score_sessions")
-              .select("*")
-              .eq("room_id", membership.room_id)
-              .order("created_at"),
-            client
-              .from("score_rounds")
-              .select("*")
-              .eq("room_id", membership.room_id)
-              .order("round_no"),
-            client
-              .from("round_scores")
-              .select("*")
-              .eq("room_id", membership.room_id),
+            fetchAllRoomRows(client, "score_members", membership.room_id, ["sort_order", "id"]),
+            fetchAllRoomRows(client, "score_sessions", membership.room_id, ["created_at", "id"]),
+            fetchAllRoomRows(client, "score_rounds", membership.room_id, ["session_id", "round_no", "id"]),
+            fetchAllRoomRows(client, "round_scores", membership.room_id, ["round_id", "member_id"]),
           ]);
         const loadError =
           memberResult.error ||
