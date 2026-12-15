@@ -982,8 +982,11 @@ function App() {
     if (!blank && !Number.isFinite(val)) return;
     const sourceRound = current?.rows?.find((row) => row.id === rowId);
     if (!sourceRound) return;
-    const participants = participantsForRound(sourceRound);
-    if (!participants.includes(memberId)) return;
+    // A currently active member may be entered on any existing row. If they
+    // were activated later, add them to this row's participant snapshot now.
+    const participants = [
+      ...new Set([...participantsForRound(sourceRound), memberId]),
+    ];
     const oldAutoId = sourceRound.autoId;
     const enteredBeforeRaw = sourceRound.entered || [];
     const enteredBefore = enteredBeforeRaw.filter((id) => {
@@ -1005,7 +1008,8 @@ function App() {
       ...sourceRound.scores,
       [memberId]: blank ? "" : val,
     };
-    const inactiveSnapshotIds = (sourceRound.participantIds || []).filter(
+    const originalParticipantIds = sourceRound.participantIds || participants;
+    const inactiveSnapshotIds = originalParticipantIds.filter(
       (id) => !participants.includes(id),
     );
     inactiveSnapshotIds.forEach((id) => {
@@ -1033,6 +1037,7 @@ function App() {
     );
     const changedRound = {
       ...sourceRound,
+      participantIds: [...new Set([...originalParticipantIds, ...participants])],
       entered,
       scores,
       autoId,
@@ -1045,7 +1050,7 @@ function App() {
     }));
     enqueueWrite(async (client, roomId) => {
       const scores = Object.fromEntries(
-        (sourceRound.participantIds || participants).map((id) => {
+        [...new Set([...originalParticipantIds, ...participants])].map((id) => {
           const isInactive = inactiveSnapshotIds.includes(id);
           return [
             id,
@@ -1695,8 +1700,8 @@ function App() {
                               key={m.id}
                               className={`${m.id === row.autoId ? "auto-cell" : ""} ${!participates ? "nonparticipant-cell" : ""}`}
                               title={
-                                !participates && !row.finalized
-                                  ? "Thành viên bắt đầu tham gia từ lượt tiếp theo"
+                                !participates
+                                  ? "Mặc định 0; có thể nhập điểm nếu thành viên tham gia lượt này"
                                   : undefined
                               }
                             >
@@ -1704,13 +1709,17 @@ function App() {
                                 <input
                                   aria-label={`Lượt ${idx + 1}, ${m.name}`}
                                   value={
-                                    !participates
-                                      ? 0
-                                      : (cellDrafts[draftKey] ??
-                                        row.scores[m.id] ??
-                                        (row.finalized ? 0 : ""))
+                                    cellDrafts[draftKey] ??
+                                      (!participates
+                                        ? 0
+                                        : row.scores[m.id] ??
+                                          (row.finalized ? 0 : ""))
                                   }
-                                  disabled={!participates}
+                                  onFocus={(e) => {
+                                    if (!participates && e.currentTarget.value === "0") {
+                                      e.currentTarget.select();
+                                    }
+                                  }}
                                   onChange={(e) => {
                                     setCellDrafts((d) => ({
                                       ...d,

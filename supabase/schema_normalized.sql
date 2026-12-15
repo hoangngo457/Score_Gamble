@@ -195,12 +195,18 @@ begin
     where r.room_id = p_room_id and r.id = p_round_id for update;
   if not found then raise exception 'Round not found'; end if;
   for v_item in select key, value from jsonb_each(p_scores) loop
-    update public.round_scores set
-      score = coalesce(nullif(v_item.value->>'score', '')::numeric, 0),
-      entered = coalesce((v_item.value->>'entered')::boolean, false)
-    where room_id = p_room_id and round_id = p_round_id
-      and member_id = v_item.key;
-    if not found then raise exception 'Member did not participate in this round'; end if;
+    if not exists (select 1 from public.score_members m
+      where m.room_id = p_room_id and m.id = v_item.key) then
+      raise exception 'Member not found in room';
+    end if;
+    insert into public.round_scores(room_id, round_id, member_id, score, entered)
+      values (
+        p_room_id, p_round_id, v_item.key,
+        coalesce(nullif(v_item.value->>'score', '')::numeric, 0),
+        coalesce((v_item.value->>'entered')::boolean, false)
+      )
+    on conflict (room_id, round_id, member_id) do update set
+      score = excluded.score, entered = excluded.entered;
   end loop;
   select coalesce(sum(s.score), 0) into v_sum
     from public.round_scores s
